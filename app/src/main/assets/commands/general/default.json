@@ -1,0 +1,6 @@
+{
+  "command_pattern": "*",
+  "success_template": "✅ Perintah berhasil: `{command}`\nOutput: {output}\n\nLanjutkan ke langkah berikutnya atau ketik SELESAI.",
+  "failure_template": "❌ Perintah gagal: `{command}`\nError: {error}",
+  "description": "Fallback untuk perintah tanpa custom"
+}

@@ -1,0 +1,6 @@
+{
+  "command_pattern": "*",
+  "success_template": "👥 [Facebook Agent] Perintah selesai: `{command}`\nOutput: {output}\n\nLanjutkan interaksi Facebook.",
+  "failure_template": "❌ [Facebook Agent] Perintah gagal: `{command}`\nError: {error}",
+  "description": "Fallback perintah Facebook"
+}

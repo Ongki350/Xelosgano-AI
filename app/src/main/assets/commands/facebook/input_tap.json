@@ -1,0 +1,6 @@
+{
+  "command_pattern": "input tap",
+  "success_template": "👥 Mengetuk layar Facebook di ({x}, {y}). Memproses respon UI Facebook.",
+  "failure_template": "❌ Gagal mengetuk layar Facebook di ({x}, {y}). Error: {error}",
+  "description": "Mengetuk feed atau menu di Facebook"
+}

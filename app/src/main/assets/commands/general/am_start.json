@@ -1,0 +1,6 @@
+{
+  "command_pattern": "am start",
+  "success_template": "✅ Aplikasi berhasil dibuka: {app_name}. Tunggu sebentar lalu lanjutkan.",
+  "failure_template": "❌ Gagal membuka aplikasi: {app_name}. Error: {error}",
+  "description": "Membuka aplikasi Android"
+}

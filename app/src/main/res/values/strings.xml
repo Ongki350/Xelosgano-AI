@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Glosgano AI</string>
+    <string name="btn_load_model">Load Model</string>
+    <string name="btn_free_model">Free</string>
+    <string name="btn_generate">Generate</string>
+    <string name="label_prompt">Prompt</string>
+    <string name="hint_prompt">Masukkan instruksi atau pertanyaan untuk model AI lokal...</string>
+    <string name="label_output">Hasil Generate</string>
+    <string name="label_error">Error</string>
+    <string name="status_idle">Model belum dimuat</string>
+    <string name="accessibility_service_label">Glosgano Remote Control Service</string>
+    <string name="accessibility_service_description">Layanan aksesibilitas untuk Remote Control HP Host via browser streaming web (eksekusi klik/tap koordinat X,Y).</string>
+    <string name="action_copy_message">Salin pesan</string>
+    <string name="action_share_message">Bagikan pesan</string>
+    <string name="action_like_message">Sukai jawaban</string>
+    <string name="action_dislike_message">Tidak suka jawaban</string>
+    <string name="toast_copied_clipboard">Teks disalin ke clipboard</string>
+    <string name="share_chooser_title">Bagikan via</string>
+    <string name="pick_mmproj_file">Pilih File mmproj (.gguf)</string>
+    <string name="load_vision_model">Load Vision Model</string>
+    <string name="free_vision_model">Free Vision Model</string>
+    <string name="vision_status_ready">Vision: Siap</string>
+    <string name="vision_status_not_loaded">Vision: Belum dimuat</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "command_pattern": "input swipe",
+  "success_template": "✅ Berhasil menggeser layar dari ({x1}, {y1}) ke ({x2}, {y2}).",
+  "failure_template": "❌ Gagal menggeser layar. Error: {error}",
+  "description": "Menggeser layar"
+}

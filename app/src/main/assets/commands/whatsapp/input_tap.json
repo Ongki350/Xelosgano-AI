@@ -1,0 +1,6 @@
+{
+  "command_pattern": "input tap",
+  "success_template": "💬 Mengetuk elemen di WhatsApp pada ({x}, {y}). Periksa apakah pesan/tombol tertekan.",
+  "failure_template": "❌ Gagal mengetuk pada WhatsApp di ({x}, {y}). Error: {error}",
+  "description": "Mengetuk tombol atau chat di WhatsApp"
+}

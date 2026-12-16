@@ -1,0 +1,6 @@
+{
+  "command_pattern": "screencap",
+  "success_template": "📸 Screenshot berhasil: {file_path}",
+  "failure_template": "❌ Gagal screenshot. Error: {error}",
+  "description": "Mengambil screenshot"
+}

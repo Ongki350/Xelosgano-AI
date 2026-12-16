@@ -1,0 +1,6 @@
+{
+  "command_pattern": "free",
+  "success_template": "📊 Informasi RAM:\n{output}\n\nSilakan informasikan ke user.",
+  "failure_template": "❌ Gagal membaca info RAM: {error}",
+  "description": "Menampilkan info RAM"
+}

@@ -1,0 +1,6 @@
+{
+  "command_pattern": "am start",
+  "success_template": "👥 Facebook berhasil dibuka. Menunggu feed memuat.",
+  "failure_template": "❌ Gagal membuka Facebook (com.facebook.katana). Error: {error}",
+  "description": "Membuka Facebook"
+}

@@ -1,0 +1,6 @@
+{
+  "command_pattern": "mkdir",
+  "success_template": "✅ Folder berhasil dibuat: {folder_path}",
+  "failure_template": "❌ Gagal membuat folder: {folder_path}. Error: {error}",
+  "description": "Membuat folder"
+}

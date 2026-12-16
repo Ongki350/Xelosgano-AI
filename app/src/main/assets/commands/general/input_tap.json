@@ -1,0 +1,6 @@
+{
+  "command_pattern": "input tap",
+  "success_template": "✅ Berhasil mengetuk layar di posisi ({x}, {y}). Lanjutkan ke langkah berikutnya atau ketik SELESAI.",
+  "failure_template": "❌ Gagal mengetuk layar di posisi ({x}, {y}). Error: {error}",
+  "description": "Mengetuk layar Android"
+}

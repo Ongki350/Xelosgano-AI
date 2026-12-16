@@ -1,0 +1,6 @@
+{
+  "command_pattern": "am start",
+  "success_template": "💬 WhatsApp berhasil dibuka. Tunggu tampilan chat terbuka lalu lanjutkan aksi berikutnya.",
+  "failure_template": "❌ Gagal membuka WhatsApp. Pastikan aplikasi com.whatsapp telah terpasang. Error: {error}",
+  "description": "Membuka WhatsApp"
+}
