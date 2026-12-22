@@ -1,14 +1,16 @@
 🚀 Xelosgano AI
 
-<div align="center">"Xelosgano AI Promotional Poster" (assets/xelosgano-ai-poster.png)
-
-Your Pocket AI Agent
-
-""GitHub Repository" (https://img.shields.io/badge/GitHub-ongki350-black?logo=github)" (https://github.com/ongki350/Xelosgano-AI)
-""Platform" (https://img.shields.io/badge/Platform-Android-green?logo=android)" (https://github.com/ongki350/Xelosgano-AI)
-""AI" (https://img.shields.io/badge/AI-Offline%20%2B%20Cloud-blue)" (https://github.com/ongki350/Xelosgano-AI)
-
-</div>Xelosgano AI adalah asisten AI lokal (offline) berbasis Android yang dirancang sebagai sistem operasi mini dengan kemampuan Agent PC-Grade setara Claude Code.
+<p align="center">
+  <img src="assets/xelosgano-ai-poster.png" width="100%" alt="Xelosgano AI Promotional Poster">
+</p><p align="center">
+  <b>Your Pocket AI Agent</b>
+</p><p align="center">
+  <a href="https://github.com/ongki350/Xelosgano-AI">
+    <img src="https://img.shields.io/badge/GitHub-ongki350-black?logo=github" alt="GitHub">
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Android-green?logo=android" alt="Android">
+  <img src="https://img.shields.io/badge/AI-Offline%20%2B%20Cloud-blue" alt="Offline and Cloud AI">
+</p>Xelosgano AI adalah asisten AI lokal (offline) berbasis Android yang dirancang sebagai sistem operasi mini dengan kemampuan Agent PC-Grade.
 
 «"Xelosgano" berasal dari kata "Xelos" (masa depan/asing) dan "Gano" (pengetahuan), yang berarti "Pengetahuan Masa Depan".»
 
