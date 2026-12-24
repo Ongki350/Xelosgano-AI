@@ -1,0 +1,57 @@
+# Contoh GitHub Actions Workflow untuk build libproot.so tanpa PC lokal.
+# Cara pakai:
+#   Salin file ini ke `.github/workflows/build_proot.yml` di repo GitHub Anda,
+#   lalu jalankan manual lewat tab Actions -> "Build PRoot Android" -> Run workflow.
+#   Hasil build (artifact `proot-android-jnilibs`) bisa langsung diunduh sebagai ZIP
+#   dan diekstrak ke `app/src/main/jniLibs/`.
+
+name: Build PRoot Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      abis:
+        description: "ABI target (pisah spasi)"
+        required: true
+        default: "arm64-v8a armeabi-v7a x86_64 x86"
+      api_level:
+        description: "Android API level"
+        required: true
+        default: "24"
+      shared_talloc:
+        description: "Build libtalloc.so terpisah? (0 = static, 1 = shared)"
+        required: true
+        default: "0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git curl tar file binutils
+
+      - name: Setup Android NDK r26d
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+
+      - name: Run build_proot_android.sh
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ABIS: ${{ github.event.inputs.abis }}
+          API_LEVEL: ${{ github.event.inputs.api_level }}
+          BUILD_SHARED_TALLOC: ${{ github.event.inputs.shared_talloc }}
+        run: bash scripts/build_proot_android.sh
+
+      - name: Upload jniLibs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: proot-android-jnilibs
+          path: app/src/main/jniLibs/
+          if-no-files-found: error

@@ -39,7 +39,8 @@ class Rumah090(bx: Int, kaki: Int, bz: Int, private val ux: Int, private val uz:
     private val cz = bz.toFloat()
     private val r = Minecraft090Packet.R
     private val terbang = Minecraft090Packet.TERBANG
-    val depan: Titik090 = Titik(cx + ux * r, cz + uz * r)
+    // digeser 0,5 supaya bot lewat tepat di tengah pintu
+    val depan: Titik090 = Titik(cx + ux * r + 0.5f * abs(uz), cz + uz * r + 0.5f * abs(ux))
 
     val langkah: List<Langkah090> = denah(bx, kaki, bz)
 
@@ -199,8 +200,10 @@ class Rumah090(bx: Int, kaki: Int, bz: Int, private val ux: Int, private val uz:
     private fun jalur(dari: Titik090, ke: Titik090): List<Titik090> {
         fun diDalam(p: Titik090) = max(abs(p.x - cx), abs(p.z - cz)) < 1.5f
         if (diDalam(dari) && diDalam(ke)) return listOf(ke)
-        if (diDalam(ke)) return jalur(dari, depan) + ke
-        if (diDalam(dari)) return listOf(depan) + jalur(depan, ke)
+        // masuk/keluar lurus lewat sumbu pintu, baru berbelok di dalam
+        val dalam = Titik(cx + 0.5f * abs(uz), cz + 0.5f * abs(ux))
+        if (diDalam(ke)) return jalur(dari, depan) + dalam + ke
+        if (diDalam(dari)) return listOf(dalam, depan) + jalur(depan, ke)
 
         fun tempel(p: Titik090): Pair<Float, Float> {
             val x = p.x - cx
@@ -804,7 +807,14 @@ object SteveBot090 {
     /** Susun antrean tugas rumah: bongkar=false (bangun) atau bongkar=true (susun(True) terbalik). */
     private fun susun(r: Rumah090, bongkar: Boolean) {
         var di = Titik090(posX, posZ)
-        val daftar = if (bongkar) r.langkah.asReversed() else r.langkah
+        // saat membongkar, hanya blok yang benar-benar sudah dipasang (penting kalau di-Stop di tengah)
+        val daftar = if (bongkar) {
+            r.langkah.asReversed().filter { l ->
+                placedBlocks.any { it.x == l.blok.x && it.y == l.blok.y && it.z == l.blok.z }
+            }
+        } else {
+            r.langkah
+        }
         for (l in daftar) {
             if (l.berdiri != di) {
                 r.rute(di, l.berdiri).forEach { tugas.add(Tugas.Jalan(it)) }
@@ -918,9 +928,8 @@ object SteveBot090 {
         client.sendReliableOrdered(Minecraft090Packet.encodeDestroyBlock(entityId, blok.x, blok.y, blok.z))
         placedBlocks.removeAll { it.x == blok.x && it.y == blok.y && it.z == blok.z }
         jumlahPasang++
-        val total = rumah?.langkah?.size ?: 0
-        statusMessage = "Membongkar rumah 0.9.0 $jumlahPasang/$total"
-        Minecraft090Repository.updateRumah("membongkar ($jumlahPasang/$total)")
+        statusMessage = "Membongkar rumah 0.9.0 ($jumlahPasang blok)"
+        Minecraft090Repository.updateRumah("membongkar ($jumlahPasang blok)")
     }
 
     private fun placeBlock(

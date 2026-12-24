@@ -91,6 +91,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Tune
@@ -197,6 +198,7 @@ import com.example.ai.ui.theme.DarkColorScheme
 import com.example.ai.games.GodotBridgeScreen
 import com.example.ai.minecraft.MinecraftBridgeScreen
 import com.example.ai.minecraft090.Minecraft090Screen
+import com.example.ai.linux.LinuxTerminalScreen
 import com.example.ai.ui.ZipFolderScreen
 import com.example.ai.ui.theme.LightColorScheme
 
@@ -370,6 +372,9 @@ fun OfflineAiApp(
                 onOpenMinecraft090Bridge = {
                     navController.navigate("minecraft_090_bridge")
                 },
+                onOpenLinuxTerminal = {
+                    navController.navigate("linux_terminal")
+                },
                 onOpenOfflineWeb = {
                     navController.navigate("offline_web")
                 },
@@ -462,6 +467,9 @@ fun OfflineAiApp(
                 onOpenMinecraft090Bridge = {
                     navController.navigate("minecraft_090_bridge")
                 },
+                onOpenLinuxTerminal = {
+                    navController.navigate("linux_terminal")
+                },
                 onOpenOfflineWeb = {
                     navController.navigate("offline_web")
                 },
@@ -538,6 +546,12 @@ fun OfflineAiApp(
 
         composable("minecraft_090_bridge") {
             Minecraft090Screen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("linux_terminal") {
+            LinuxTerminalScreen(
                 onBack = { navController.popBackStack() }
             )
         }
@@ -708,6 +722,7 @@ fun ChatListScreen(
     onOpenGodotBridge: () -> Unit = {},
     onOpenMinecraftBridge: () -> Unit = {},
     onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenLinuxTerminal: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {},
     onOpenAgentMemory: () -> Unit = {},
@@ -1131,6 +1146,20 @@ fun ChatListScreen(
                                 modifier = Modifier.testTag("menu_item_minecraft_090_bridge")
                             )
                             DropdownMenuItem(
+                                text = { Text("Linux Sandbox (Root / PRoot)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Terminal,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenLinuxTerminal()
+                                },
+                                modifier = Modifier.testTag("menu_item_linux_terminal")
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Web Offline (Wiki Lokal)") },
                                 leadingIcon = {
                                     Icon(
@@ -1528,6 +1557,7 @@ fun ChatDetailScreen(
     onOpenGodotBridge: () -> Unit = {},
     onOpenMinecraftBridge: () -> Unit = {},
     onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenLinuxTerminal: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {}
 ) {
@@ -3214,6 +3244,7 @@ fun ChatDetailScreen(
             onOpenGodotBridge = onOpenGodotBridge,
             onOpenMinecraftBridge = onOpenMinecraftBridge,
             onOpenMinecraft090Bridge = onOpenMinecraft090Bridge,
+            onOpenLinuxTerminal = onOpenLinuxTerminal,
             onOpenOfflineWeb = onOpenOfflineWeb,
             onOpenZipFolderTools = onOpenZipFolderTools
         )

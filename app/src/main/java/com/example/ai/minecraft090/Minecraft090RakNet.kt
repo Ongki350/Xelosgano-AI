@@ -391,7 +391,7 @@ class Minecraft090RakNet(
             if (dp.length <= 0) return emptyList()
             lastReceiveTimeMs = System.currentTimeMillis()
             val raw = buf.copyOf(dp.length)
-            logHex("RX", raw, "datagram", logToUi = raw[0] != FLAG_ACK && raw[0] != FLAG_NACK)
+            logHex("RX", raw, "datagram", logToUi = false)
             processIncomingDatagram(raw)
         } catch (_: SocketTimeoutException) {
             emptyList()

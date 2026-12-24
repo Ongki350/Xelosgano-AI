@@ -154,7 +154,11 @@ object Minecraft090Packet {
                     }
                     Packet090.LoginStatus(status)
                 }
-                ID_CHAT_MESSAGE -> Packet090.ChatMessage(readRakString(buf))
+                ID_CHAT_MESSAGE -> {
+                    val sumber = readRakString(buf)
+                    val isi = readRakString(buf)
+                    Packet090.ChatMessage(if (sumber.isBlank()) isi else "$sumber: $isi")
+                }
                 ID_START_GAME -> {
                     // 0.9.0: 40 bytes -> >iiiiiiifff (7 int + 3 float)
                     if (buf.remaining() < 40) return null

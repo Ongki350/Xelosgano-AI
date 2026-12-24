@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -94,6 +95,7 @@ fun ChatToolsBottomSheet(
     onOpenGodotBridge: () -> Unit = {},
     onOpenMinecraftBridge: () -> Unit = {},
     onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenLinuxTerminal: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {}
 ) {
@@ -261,6 +263,17 @@ fun ChatToolsBottomSheet(
                     onClick = {
                         onDismiss()
                         onOpenMinecraft090Bridge()
+                    }
+                )
+                ToolActionTile(
+                    icon = Icons.Default.Terminal,
+                    label = "Linux",
+                    accent = CyberNeonGreen,
+                    enabled = true,
+                    testTag = "open_linux_terminal_tool_button",
+                    onClick = {
+                        onDismiss()
+                        onOpenLinuxTerminal()
                     }
                 )
                 ToolActionTile(
