@@ -19,7 +19,7 @@ data class MemoryEntry(
 
 object AgentMemoryRepository {
     private const val FILE_NAME = "agent_memory.json"
-    private const val EXTERNAL_DIR_PATH = "/sdcard/Glosgano"
+    private const val EXTERNAL_DIR_PATH = "/sdcard/Xelosgano"
     private const val MAX_ENTRIES = 500
     private val lock = Any()
 

@@ -12,6 +12,16 @@ object LlamaNativeBridge {
     var nativeLoadError: String? = null
         private set
 
+    @Volatile
+    var loadedNCtx: Int = 2048
+        internal set
+
+    fun getValidatedNCtx(configuredNCtx: Int): Int {
+        val safeCtx = configuredNCtx.coerceAtLeast(128)
+        loadedNCtx = safeCtx
+        return safeCtx
+    }
+
     init {
         // 1. Coba muat 7 library (ARM64 dengan Vision)
         val libsVision = listOf(

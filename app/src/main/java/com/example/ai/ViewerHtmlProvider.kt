@@ -25,7 +25,7 @@ object ViewerHtmlProvider {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Glosgano AI - Remote Control Web Viewer</title>
+    <title>Xelosgano AI - Remote Control Web Viewer</title>
     <style>
         :root {
             --bg-color: #0A0E17;
@@ -285,9 +285,9 @@ object ViewerHtmlProvider {
 
     <header>
         <div class="brand">
-            <div class="brand-badge">G</div>
+            <div class="brand-badge">AI</div>
             <div>
-                <div class="brand-title">Glosgano Remote Control</div>
+                <div class="brand-title">Xelosgano AI Remote Control</div>
                 <div class="brand-sub">Cloud Phone • Interactive Viewer</div>
             </div>
         </div>
@@ -300,7 +300,7 @@ object ViewerHtmlProvider {
 
     <main>
         <div class="alert-banner" id="accessibilityAlert">
-            <strong>⚠️ Peringatan:</strong> AccessibilityService belum aktif di HP Host. Buka <em>Pengaturan HP &gt; Aksesibilitas</em> lalu aktifkan <strong>Glosgano Remote Control Service</strong> agar sentuhan dapat dieksekusi.
+            <strong>⚠️ Peringatan:</strong> AccessibilityService belum aktif di HP Host. Buka <em>Pengaturan HP &gt; Aksesibilitas</em> lalu aktifkan <strong>Xelosgano Remote Control Service</strong> agar sentuhan dapat dieksekusi.
         </div>
 
         <div class="stage-card">
@@ -384,7 +384,7 @@ object ViewerHtmlProvider {
             ctx.fillStyle = '#FFFFFF';
             ctx.font = 'bold 36px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('GLOSGANO REMOTE CONTROL', mockCanvas.width / 2, cardY + 80);
+            ctx.fillText('XELOSGANO AI REMOTE CONTROL', mockCanvas.width / 2, cardY + 80);
 
             ctx.fillStyle = '#00F0FF';
             ctx.font = '24px monospace';

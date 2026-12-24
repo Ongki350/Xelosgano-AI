@@ -209,7 +209,7 @@ fun AboutScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Bagian 1: Tentang Glosgano AI
+                // Bagian 1: Tentang Xelosgano AI
                 item {
                     Card(
                         modifier = Modifier
@@ -254,7 +254,7 @@ fun AboutScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Glosgano AI",
+                                        text = "Xelosgano AI",
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontFamily = FontFamily.Monospace
@@ -302,11 +302,19 @@ fun AboutScreen(
                             HorizontalDivider(color = Color(0x3300F0FF))
 
                             Text(
-                                text = "Glosgano AI adalah asisten AI lokal (offline) berbasis Android yang dirancang sebagai sistem operasi mini dengan fitur canggih.",
+                                text = "Xelosgano AI adalah asisten AI lokal (offline) berbasis Android yang dirancang sebagai sistem operasi mini dengan fitur canggih.",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     lineHeight = 22.sp
                                 ),
                                 color = Color.White.copy(alpha = 0.9f)
+                            )
+                            Text(
+                                text = "Xelosgano berasal dari kata 'Xelos' (masa depan/asing) dan 'Gano' (pengetahuan), yang berarti 'Pengetahuan Masa Depan'.",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    lineHeight = 22.sp
+                                ),
+                                color = CyberNeonCyan.copy(alpha = 0.9f),
+                                modifier = Modifier.testTag("about_name_origin_text")
                             )
                         }
                     }

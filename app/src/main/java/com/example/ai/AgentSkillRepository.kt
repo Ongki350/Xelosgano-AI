@@ -3,27 +3,26 @@ package com.example.ai
 import java.io.File
 
 object AgentSkillRepository {
-    const val SKILLS_DIR_PATH = "/sdcard/Glosgano/skills"
+    const val SKILLS_DIR_PATH = "/sdcard/Xelosgano/skills"
 
-    fun listSkills(): List<String> {
+    @JvmOverloads
+    fun listSkills(allowShellFallback: Boolean = true): List<String> {
         val dir = File(SKILLS_DIR_PATH)
-        val localSkills = try {
-            if (dir.exists() && dir.isDirectory && dir.canRead()) {
+        if (dir.exists() && dir.isDirectory && dir.canRead()) {
+            return try {
                 dir.listFiles()
                     ?.filter { it.isFile && it.name.endsWith(".md", ignoreCase = true) }
                     ?.map { it.name.removeSuffix(".md").removeSuffix(".MD") }
                     ?.filter { it.isNotBlank() }
                     ?.sorted()
                     .orEmpty()
-            } else {
+            } catch (_: Throwable) {
                 emptyList()
             }
-        } catch (_: Throwable) {
-            emptyList()
         }
 
-        if (localSkills.isNotEmpty()) {
-            return localSkills
+        if (!allowShellFallback || !RootShellExecutor.isRootAvailable()) {
+            return emptyList()
         }
 
         val shellOut = RootShellExecutor.execute("ls -1 \"$SKILLS_DIR_PATH\" 2>/dev/null", 5L)
@@ -62,6 +61,10 @@ object AgentSkillRepository {
         } catch (_: Throwable) {
         }
 
+        if (!RootShellExecutor.isRootAvailable()) {
+            return null
+        }
+
         val shellOut = RootShellExecutor.readFile(targetFile.absolutePath)
         return if (
             shellOut.startsWith("Error:", ignoreCase = true) ||
@@ -86,13 +89,18 @@ object AgentSkillRepository {
             val file = File(dir, fileName)
             file.writeText(content, Charsets.UTF_8)
             "Skill '$cleanName' disimpan ke $targetPath."
-        } catch (_: Throwable) {
-            RootShellExecutor.writeFile(targetPath, content)
+        } catch (t: Throwable) {
+            if (RootShellExecutor.isRootAvailable()) {
+                RootShellExecutor.writeFile(targetPath, content)
+            } else {
+                "Error: Tidak dapat menyimpan skill ke $targetPath (${t.message ?: "izin penyimpanan ditolak"})."
+            }
         }
     }
 
-    fun formatSkillsSummary(): String {
-        val skills = listSkills()
+    @JvmOverloads
+    fun formatSkillsSummary(allowShellFallback: Boolean = true): String {
+        val skills = listSkills(allowShellFallback)
         return if (skills.isEmpty()) {
             "(belum ada skill .md di $SKILLS_DIR_PATH)"
         } else {

@@ -17,6 +17,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
@@ -195,7 +196,7 @@ class RemoteControlServer(private val context: Context) {
                         // Check if service is disabled
                         val isServiceActive = RemoteControlService.isRunning()
                         val msg = if (!isServiceActive) {
-                            "AccessibilityService belum diaktifkan di Pengaturan HP Host! Aktifkan 'Glosgano Remote Control Service' di Setelan Aksesibilitas."
+                            "AccessibilityService belum diaktifkan di Pengaturan HP Host! Aktifkan 'Xelosgano Remote Control Service' di Setelan Aksesibilitas."
                         } else {
                             "Sistem Android menolak gesture tap di (${req.x}, ${req.y})."
                         }
@@ -247,6 +248,74 @@ class RemoteControlServer(private val context: Context) {
                         HttpStatusCode.BadRequest,
                         ApiResponse(success = false, message = "Format swipe request error: ${e.message}")
                     )
+                }
+            }
+
+            // Block World state sync & decision endpoints
+            post("/game_state") {
+                try {
+                    val body = call.receiveText()
+                    if (body.isNotBlank()) {
+                        BlockWorldRepository.updateState(body)
+                    }
+                    call.respondText("{\"ok\":true}", ContentType.Application.Json)
+                } catch (e: Exception) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse(success = false, message = "Gagal menerima state game: ${e.message}")
+                    )
+                }
+            }
+
+            get("/game_decision") {
+                val seq = BlockWorldRepository.decisionSeq.value
+                val decision = BlockWorldRepository.currentDecision.value
+                val payload = if (decision.isNotBlank()) {
+                    "{\"seq\":$seq,\"decision\":$decision}"
+                } else {
+                    "{\"seq\":$seq,\"decision\":null}"
+                }
+                call.respondText(payload, ContentType.Application.Json)
+            }
+
+            get("/games/block_world/{file}") {
+                val fileName = call.parameters["file"]?.replace("..", "")?.trim().orEmpty()
+                val safeFile = if (fileName.isBlank()) "index.html" else fileName
+                try {
+                    val text = this@RemoteControlServer.context.assets
+                        .open("games/block_world/$safeFile")
+                        .bufferedReader(Charsets.UTF_8)
+                        .use { it.readText() }
+                    val contentType = when {
+                        safeFile.endsWith(".js", ignoreCase = true) -> ContentType.Application.JavaScript
+                        safeFile.endsWith(".css", ignoreCase = true) -> ContentType.Text.CSS
+                        else -> ContentType.Text.Html
+                    }
+                    call.respondText(text, contentType)
+                } catch (_: Exception) {
+                    call.respond(HttpStatusCode.NotFound, "Asset not found: $safeFile")
+                }
+            }
+
+            get("/lib/{file}") {
+                val fileName = call.parameters["file"]?.replace("..", "")?.trim().orEmpty()
+                if (fileName.isBlank()) {
+                    call.respond(HttpStatusCode.NotFound, "Library file not specified")
+                    return@get
+                }
+                try {
+                    val text = this@RemoteControlServer.context.assets
+                        .open("lib/$fileName")
+                        .bufferedReader(Charsets.UTF_8)
+                        .use { it.readText() }
+                    val contentType = if (fileName.endsWith(".js", ignoreCase = true)) {
+                        ContentType.Application.JavaScript
+                    } else {
+                        ContentType.Text.Plain
+                    }
+                    call.respondText(text, contentType)
+                } catch (_: Exception) {
+                    call.respond(HttpStatusCode.NotFound, "Library not found: $fileName")
                 }
             }
         }

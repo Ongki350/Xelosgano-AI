@@ -25,8 +25,77 @@ object WebSearchRepository {
         val trimmedQuery = query.trim()
         if (trimmedQuery.isBlank()) return@withContext WebSearchResult("")
 
+        val offlineEnabled = OfflineWebRepository.isEnabled()
+        val offlineMode = OfflineWebRepository.getMode()
+        val (offlineItems, offlineSources) = if (offlineEnabled) {
+            runCatching { OfflineWebRepository.searchEntries(trimmedQuery, maxResults) }
+                .getOrElse { emptyList<Pair<String, String>>() to emptyList() }
+        } else {
+            emptyList<Pair<String, String>>() to emptyList()
+        }
+
+        if (offlineEnabled) {
+            when (offlineMode) {
+                OfflineWebMode.OFFLINE_ONLY -> {
+                    return@withContext formatSearchResult(trimmedQuery, offlineItems, offlineSources)
+                }
+                OfflineWebMode.PRIORITIZE_OFFLINE -> {
+                    if (offlineItems.isNotEmpty()) {
+                        return@withContext formatSearchResult(trimmedQuery, offlineItems, offlineSources)
+                    }
+                }
+                OfflineWebMode.COMBINE -> {
+                    // Proceed to fetch live results and merge under a single header below
+                }
+            }
+        }
+
+        val (liveItems, liveSources) = fetchLiveDuckDuckGoEntries(trimmedQuery, maxResults)
+
+        if (offlineEnabled && offlineMode == OfflineWebMode.COMBINE && offlineItems.isNotEmpty()) {
+            val mergedItems = (offlineItems + liveItems)
+                .distinctBy { it.first.trim().lowercase() }
+                .take(maxResults.coerceAtLeast(1))
+            val mergedSources = (offlineSources + liveSources)
+                .distinctBy { it.url }
+            return@withContext formatSearchResult(trimmedQuery, mergedItems, mergedSources)
+        }
+
+        formatSearchResult(trimmedQuery, liveItems, liveSources)
+    }
+
+    private fun formatSearchResult(
+        trimmedQuery: String,
+        items: List<Pair<String, String>>,
+        sources: List<WebSource>
+    ): WebSearchResult {
+        if (items.isEmpty()) return WebSearchResult("")
+
+        val sb = StringBuilder()
+        sb.append("${OfflineWebRepository.getHeaderLabel()} untuk '$trimmedQuery':\n")
+        items.forEachIndexed { index, (title, snippet) ->
+            val line = if (title.isNotBlank() && snippet.isNotBlank()) {
+                "${index + 1}. $title — $snippet"
+            } else if (title.isNotBlank()) {
+                "${index + 1}. $title"
+            } else {
+                "${index + 1}. $snippet"
+            }
+            sb.append(line).append("\n")
+        }
+
+        return WebSearchResult(
+            contextText = sb.toString().trim(),
+            sources = sources.take(3)
+        )
+    }
+
+    private fun fetchLiveDuckDuckGoEntries(
+        trimmedQuery: String,
+        maxResults: Int
+    ): Pair<List<Pair<String, String>>, List<WebSource>> {
         var connection: HttpURLConnection? = null
-        try {
+        return try {
             val encodedQuery = URLEncoder.encode(trimmedQuery, "UTF-8")
             val targetUrl = "https://html.duckduckgo.com/html/?q=$encodedQuery"
             val url = URL(targetUrl)
@@ -43,35 +112,13 @@ object WebSearchRepository {
 
             val responseCode = connection.responseCode
             if (responseCode !in 200..299) {
-                return@withContext WebSearchResult("")
+                return emptyList<Pair<String, String>>() to emptyList()
             }
 
             val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val (items, sources) = extractResultsAndSources(html, maxResults)
-
-            if (items.isEmpty()) {
-                return@withContext WebSearchResult("")
-            }
-
-            val sb = StringBuilder()
-            sb.append("Hasil Pencarian Internet untuk '$trimmedQuery':\n")
-            items.forEachIndexed { index, (title, snippet) ->
-                val line = if (title.isNotBlank() && snippet.isNotBlank()) {
-                    "${index + 1}. $title — $snippet"
-                } else if (title.isNotBlank()) {
-                    "${index + 1}. $title"
-                } else {
-                    "${index + 1}. $snippet"
-                }
-                sb.append(line).append("\n")
-            }
-
-            WebSearchResult(
-                contextText = sb.toString().trim(),
-                sources = sources.take(3)
-            )
+            extractResultsAndSources(html, maxResults)
         } catch (_: Throwable) {
-            WebSearchResult("")
+            emptyList<Pair<String, String>>() to emptyList()
         } finally {
             try {
                 connection?.disconnect()

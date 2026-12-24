@@ -106,7 +106,7 @@ class SharedChatServer(
             )
 
             if (ModelHandleHolder.handle == 0L) {
-                val notice = "Model GGUF belum dimuat di aplikasi host Glosgano AI."
+                val notice = "Model GGUF belum dimuat di aplikasi host Xelosgano AI."
                 SharedChatRepository.addMessage(
                     SharedMessage(
                         sender = "AI",
@@ -176,7 +176,7 @@ internal val SHARED_ROOM_HTML = """
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Glosgano AI - Shared Chat Room</title>
+  <title>Xelosgano AI - Shared Chat Room</title>
   <style>
     :root {
       --bg: #070b14;
@@ -341,7 +341,7 @@ internal val SHARED_ROOM_HTML = """
 <body>
   <header>
     <div>
-      <div class="brand">Glosgano AI • Shared Room</div>
+      <div class="brand">Xelosgano AI • Shared Room</div>
       <div class="sub">Grup Chat Aplikasi & Web (Sinkron Real-Time)</div>
     </div>
     <div id="statusBadge" class="status">Memeriksa...</div>
@@ -365,9 +365,9 @@ internal val SHARED_ROOM_HTML = """
     const sendBtn = document.getElementById('sendBtn');
     const statusBadge = document.getElementById('statusBadge');
 
-    senderInput.value = localStorage.getItem('glosgano_sender') || 'Teman';
+    senderInput.value = localStorage.getItem('xelosgano_sender') || 'Teman';
     senderInput.addEventListener('input', () => {
-      localStorage.setItem('glosgano_sender', senderInput.value.trim() || 'Teman');
+      localStorage.setItem('xelosgano_sender', senderInput.value.trim() || 'Teman');
     });
 
     let lastRenderedKey = '';

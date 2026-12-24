@@ -32,8 +32,8 @@ import java.util.zip.ZipOutputStream
 
 object AgentToolExecutor {
     private val DANGEROUS_SHELL_REGEX = Regex("""\b(rm|dd|format|mkfs)\b""", RegexOption.IGNORE_CASE)
-    private const val AGENT_NOTIFICATION_CHANNEL_ID = "glosgano_agent_notifications"
-    private const val AGENT_NOTIFICATION_CHANNEL_NAME = "Glosgano Agent Notifications"
+    private const val AGENT_NOTIFICATION_CHANNEL_ID = "xelosgano_agent_notifications"
+    private const val AGENT_NOTIFICATION_CHANNEL_NAME = "Xelosgano Agent Notifications"
 
     private val READ_ONLY_TOOLS = setOf(
         "read_file",
@@ -54,11 +54,13 @@ object AgentToolExecutor {
         "list_processes",
         "get_network_info",
         "get_installed_apps",
-        "recall"
+        "recall",
+        "list_zip"
     )
 
     private val SAFE_MODE_CONFIRM_TOOLS = setOf(
         "delete_file",
+        "delete_path",
         "kill_process",
         "truncate_file"
     )
@@ -77,20 +79,35 @@ object AgentToolExecutor {
             (normalized == "run_shell" && isDangerousShellCommand(args))
     }
 
-    fun executeTool(toolName: String, args: String, context: Context): String {
+    @JvmOverloads
+    fun executeTool(
+        toolName: String,
+        args: String,
+        context: Context,
+        toolMode: String? = null
+    ): String {
         return runBlocking {
-            executeToolAsync(toolName, args, context)
+            executeToolAsync(toolName, args, context, toolMode = toolMode)
         }
     }
 
+    @JvmOverloads
     suspend fun executeToolAsync(
         toolName: String,
         args: String,
         context: Context,
-        preferCloudSubagent: Boolean = false
+        preferCloudSubagent: Boolean = false,
+        toolMode: String? = null
     ): String {
         val normalizedName = toolName.trim().lowercase()
         val trimmedArgs = args.trim()
+        if (!toolMode.isNullOrBlank()) {
+            val allowedTools = SettingsRepository.getToolListForMode(toolMode)
+            if (normalizedName !in allowedTools) {
+                val modeDisplay = DeviceCapabilityDetector.getModeDisplayName(toolMode)
+                return "Error: Tool tidak tersedia di mode [$modeDisplay]. Naikkan mode di Pengaturan Lanjutan atau pilih 'Auto'."
+            }
+        }
         return when (normalizedName) {
             "read_file" -> withContext(Dispatchers.IO) { executeReadFile(trimmedArgs) }
             "write_file" -> withContext(Dispatchers.IO) { executeWriteFile(trimmedArgs, context) }
@@ -141,6 +158,11 @@ object AgentToolExecutor {
             "get_installed_apps" -> withContext(Dispatchers.IO) { RootShellExecutor.getInstalledApps() }
             "remember" -> withContext(Dispatchers.IO) { executeRemember(trimmedArgs, context) }
             "recall" -> withContext(Dispatchers.IO) { executeRecall(trimmedArgs, context) }
+            "make_folder" -> withContext(Dispatchers.IO) { executeMakeFolderTool(trimmedArgs) }
+            "zip_create" -> withContext(Dispatchers.IO) { executeZipCreateTool(trimmedArgs) }
+            "zip_extract" -> withContext(Dispatchers.IO) { executeZipExtractTool(trimmedArgs) }
+            "list_zip" -> withContext(Dispatchers.IO) { executeListZipTool(trimmedArgs) }
+            "delete_path" -> withContext(Dispatchers.IO) { executeDeletePathTool(trimmedArgs) }
             else -> "Error: Tool '$toolName' tidak dikenali. Gunakan tool yang terdaftar pada daftar tools Agent."
         }
     }
@@ -742,7 +764,7 @@ object AgentToolExecutor {
             )
         }
 
-        val tempJsPath = "/sdcard/glosgano_tmp_script.js"
+        val tempJsPath = "/sdcard/xelosgano_tmp_script.js"
         val writeOut = RootShellExecutor.writeFile(tempJsPath, cleaned)
         if (writeOut.startsWith("Error:", ignoreCase = true)) {
             return writeOut
@@ -987,7 +1009,7 @@ object AgentToolExecutor {
             ?.removeSurrounding("\"")
             ?.trim()
             .orEmpty()
-            .ifBlank { "/sdcard/glosgano_screenshot.png" }
+            .ifBlank { "/sdcard/xelosgano_screenshot.png" }
 
         return RootShellExecutor.captureScreenshot(path)
     }
@@ -1003,16 +1025,16 @@ object AgentToolExecutor {
         when {
             cleaned.contains("\n---\n") -> {
                 val parts = cleaned.split("\n---\n", limit = 2)
-                title = parts[0].trim().ifBlank { "Glosgano AI" }
+                title = parts[0].trim().ifBlank { "Xelosgano AI" }
                 message = parts[1].trim()
             }
             else -> {
                 val lines = cleaned.lines()
                 if (lines.size >= 2) {
-                    title = lines[0].trim().ifBlank { "Glosgano AI" }
+                    title = lines[0].trim().ifBlank { "Xelosgano AI" }
                     message = lines.drop(1).joinToString("\n").trim()
                 } else {
-                    title = "Glosgano AI"
+                    title = "Xelosgano AI"
                     message = cleaned
                 }
             }
@@ -1095,7 +1117,7 @@ object AgentToolExecutor {
             try {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     ?: return@withContext "Error: ClipboardManager tidak tersedia."
-                val clip = ClipData.newPlainText("Glosgano AI", text)
+                val clip = ClipData.newPlainText("Xelosgano AI", text)
                 clipboard.setPrimaryClip(clip)
                 "Teks berhasil disalin ke clipboard (${text.length} karakter)."
             } catch (t: Throwable) {
@@ -1662,6 +1684,115 @@ object AgentToolExecutor {
                 append("- [${entry.key}] (${entry.type}, imp=${entry.importance}): ${entry.value}\n")
             }
         }.trimEnd()
+    }
+
+    private fun executeMakeFolderTool(rawArgs: String): String {
+        val path = extractSinglePathArg(rawArgs)
+        if (path.isEmpty()) {
+            return "Error: Argumen make_folder kosong. Gunakan format: <path>"
+        }
+        val ok = ZipFolderHelper.createFolder(path)
+        return if (ok) {
+            "Sukses: Folder berhasil dibuat di '$path' (tanpa root)."
+        } else {
+            "Error: Gagal membuat folder di '$path'. Pastikan path valid dan dapat ditulis."
+        }
+    }
+
+    private fun executeZipCreateTool(rawArgs: String): String {
+        val pair = extractTwoPathArgs(rawArgs)
+            ?: return "Error: Format zip_create harus '<source_path>\\n<zip_path>'."
+        val (sourcePath, zipPath) = pair
+        val sourceFile = File(sourcePath)
+        if (!sourceFile.exists()) {
+            return "Error: Source path '$sourcePath' tidak ditemukan."
+        }
+        val ok = ZipFolderHelper.createZip(sourcePath, zipPath)
+        if (!ok) {
+            return "Error: Gagal membuat ZIP dari '$sourcePath' ke '$zipPath'."
+        }
+        val outFile = File(zipPath)
+        val sizeText = if (outFile.exists()) " (${ZipFolderHelper.formatSize(outFile.length())})" else ""
+        return "Sukses: ZIP berhasil dibuat di '$zipPath'$sizeText dari '$sourcePath' (tanpa root)."
+    }
+
+    private fun executeZipExtractTool(rawArgs: String): String {
+        val pair = extractTwoPathArgs(rawArgs)
+            ?: return "Error: Format zip_extract harus '<zip_path>\\n<dest_folder>'."
+        val (zipPath, destFolder) = pair
+        val srcFile = File(zipPath)
+        if (!srcFile.exists() || !srcFile.isFile) {
+            return "Error: File ZIP '$zipPath' tidak ditemukan."
+        }
+        val ok = ZipFolderHelper.extractZip(zipPath, destFolder)
+        return if (ok) {
+            "Sukses: Arsip '$zipPath' berhasil diekstrak ke '$destFolder' (tanpa root)."
+        } else {
+            "Error: Gagal mengekstrak '$zipPath' ke '$destFolder'. Pastikan file ZIP valid dan path dapat ditulis."
+        }
+    }
+
+    private fun executeListZipTool(rawArgs: String): String {
+        val zipPath = extractSinglePathArg(rawArgs)
+        if (zipPath.isEmpty()) {
+            return "Error: Argumen list_zip kosong. Gunakan format: <zip_path>"
+        }
+        val srcFile = File(zipPath)
+        if (!srcFile.exists() || !srcFile.isFile) {
+            return "Error: File ZIP '$zipPath' tidak ditemukan."
+        }
+        val entries = ZipFolderHelper.listZipContents(zipPath)
+        if (entries.isEmpty()) {
+            return "ZIP '$zipPath' kosong atau tidak dapat dibaca."
+        }
+        return buildString {
+            append("Isi ZIP '$zipPath' (${entries.size} item):\n")
+            entries.forEach { append("- ").append(it).append('\n') }
+        }.trimEnd()
+    }
+
+    private fun executeDeletePathTool(rawArgs: String): String {
+        val path = extractSinglePathArg(rawArgs)
+        if (path.isEmpty()) {
+            return "Error: Argumen delete_path kosong. Gunakan format: <path>"
+        }
+        val target = File(path)
+        if (!target.exists()) {
+            return "Error: Path '$path' tidak ditemukan."
+        }
+        val wasDir = target.isDirectory
+        val ok = ZipFolderHelper.deletePath(path)
+        return if (ok) {
+            "Sukses: ${if (wasDir) "Folder" else "File"} '$path' berhasil dihapus."
+        } else {
+            "Error: Gagal menghapus '$path'. Pastikan izin akses tersedia."
+        }
+    }
+
+    private fun extractSinglePathArg(rawArgs: String): String {
+        return rawArgs.lineSequence()
+            .firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?.removeSurrounding("`")
+            ?.removeSurrounding("\"")
+            ?.removeSurrounding("'")
+            ?.trim()
+            .orEmpty()
+    }
+
+    private fun extractTwoPathArgs(rawArgs: String): Pair<String, String>? {
+        val cleaned = rawArgs.replace("\r\n", "\n").trim()
+        if (cleaned.isEmpty()) return null
+        val parts = if (cleaned.contains("\n---\n")) {
+            cleaned.split("\n---\n", limit = 2)
+        } else {
+            cleaned.lines().filter { it.isNotBlank() }
+        }
+        if (parts.size < 2) return null
+        val first = parts[0].trim().removeSurrounding("`").removeSurrounding("\"").removeSurrounding("'").trim()
+        val second = parts[1].trim().removeSurrounding("`").removeSurrounding("\"").removeSurrounding("'").trim()
+        if (first.isEmpty() || second.isEmpty()) return null
+        return first to second
     }
 
     private fun stripOptionalCodeFence(raw: String): String {

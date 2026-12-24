@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 object AgentSubagentRunner {
@@ -16,10 +17,10 @@ object AgentSubagentRunner {
         task: String,
         context: Context,
         preferCloud: Boolean = false
-    ): String {
+    ): String = withContext(Dispatchers.IO) {
         val cleanTask = task.trim()
         if (cleanTask.isEmpty()) {
-            return "Error: Deskripsi tugas subagent kosong."
+            return@withContext "Error: Deskripsi tugas subagent kosong."
         }
 
         val settings = SettingsRepository.load(context)
@@ -27,11 +28,11 @@ object AgentSubagentRunner {
         val useCloud = settings.openRouterApiKey.isNotBlank() && (preferCloud || localHandle == 0L)
 
         if (!useCloud && localHandle == 0L) {
-            return "Error: Tidak ada model AI aktif (lokal atau OpenRouter) untuk menjalankan subagent."
+            return@withContext "Error: Tidak ada model AI aktif (lokal atau OpenRouter) untuk menjalankan subagent."
         }
 
         val subagentSystemPrompt = buildString {
-            appendLine("Kamu adalah Subagent spesialis Glosgano AI.")
+            appendLine("Kamu adalah Subagent spesialis Xelosgano AI.")
             appendLine("Tugasmu adalah menyelesaikan SATU subtugas yang didelegasikan secara mandiri (maksimal $MAX_SUBAGENT_ITERATIONS iterasi), lalu mengembalikan RINGKASAN padat yang akurat.")
             appendLine()
             appendLine("Tools yang tersedia (gunakan format [TOOL] <nama_tool>):")
@@ -61,18 +62,21 @@ object AgentSubagentRunner {
                     )
                 } else {
                     val prompt = buildChatMLPrompt(subagentSystemPrompt, compacted)
-                    withContext(Dispatchers.Default) {
-                        LlamaNativeBridge.nativeGenerate(
-                            handle = localHandle,
-                            prompt = prompt,
-                            maxTokens = settings.maxTokens,
-                            temperature = settings.temperature,
-                            topK = settings.topK
-                        )
+                    val safeMaxTokens = settings.maxTokens.coerceIn(32, settings.nCtx.coerceAtLeast(256))
+                    ModelHandleHolder.inferenceMutex.withLock {
+                        withContext(Dispatchers.Default) {
+                            LlamaNativeBridge.nativeGenerate(
+                                handle = localHandle,
+                                prompt = prompt,
+                                maxTokens = safeMaxTokens,
+                                temperature = settings.temperature,
+                                topK = settings.topK
+                            )
+                        }
                     }
                 }
             } catch (t: Throwable) {
-                return "Error: Subagent gagal memanggil AI pada iterasi ${iter + 1}: ${t.message}"
+                return@withContext "Error: Subagent gagal memanggil AI pada iterasi ${iter + 1}: ${t.message}"
             }
 
             val aiText = rawResponse.substringBefore("<|im_end|>").trim()
@@ -89,7 +93,7 @@ object AgentSubagentRunner {
                 val summary = stripToolMarkers(aiText).ifBlank {
                     observations.joinToString("\n").ifBlank { "Subtugas selesai tanpa output tambahan." }
                 }
-                return formatSubagentSummary(cleanTask, summary, observations)
+                return@withContext formatSubagentSummary(cleanTask, summary, observations)
             }
 
             val readOnlyCalls = toolCalls.withIndex().filter { AgentToolExecutor.isReadOnlyTool(it.value.first) }
@@ -129,7 +133,7 @@ object AgentSubagentRunner {
             if (hasDone) {
                 val closing = stripToolMarkers(aiText)
                 val summary = if (closing.isNotBlank()) closing else iterOutput
-                return formatSubagentSummary(cleanTask, summary, observations)
+                return@withContext formatSubagentSummary(cleanTask, summary, observations)
             }
 
             messages.add(ChatMessage(role = "assistant", content = aiText))
@@ -144,7 +148,7 @@ object AgentSubagentRunner {
         val finalSummary = stripToolMarkers(lastAiText).ifBlank {
             observations.lastOrNull() ?: "Subagent mencapai batas $MAX_SUBAGENT_ITERATIONS iterasi."
         }
-        return formatSubagentSummary(cleanTask, finalSummary, observations)
+        formatSubagentSummary(cleanTask, finalSummary, observations)
     }
 
     private fun formatSubagentSummary(

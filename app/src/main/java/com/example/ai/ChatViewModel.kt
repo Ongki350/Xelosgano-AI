@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -81,7 +82,8 @@ data class ChatDetailState(
     val agentCurrentMaxIterations: Int = 0,
     val agentIsAiEstimate: Boolean = false,
     val agentExtendNotice: String? = null,
-    val canContinueAgent: Boolean = false
+    val canContinueAgent: Boolean = false,
+    val searchCount: Int = 0
 )
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
@@ -89,6 +91,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val PREF_DEBATE = "dual_model_debate_prefs"
         private const val KEY_DEBATE_ROUNDS = "debate_rounds"
+        private const val MAX_SEARCH_TOOL_CALLS = 3
     }
 
     private val _listState = MutableStateFlow(ChatListState())
@@ -209,11 +212,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleCloudAi() {
-        _detailState.update { it.copy(isCloudAiEnabled = !it.isCloudAiEnabled) }
+        _detailState.update { state ->
+            val nextEnabled = !state.isCloudAiEnabled
+            val clearedError = if (nextEnabled && state.error?.contains("belum dimuat", ignoreCase = true) == true) {
+                null
+            } else {
+                state.error
+            }
+            state.copy(isCloudAiEnabled = nextEnabled, error = clearedError)
+        }
     }
 
     fun setCloudAiEnabled(enabled: Boolean) {
-        _detailState.update { it.copy(isCloudAiEnabled = enabled) }
+        _detailState.update { state ->
+            val clearedError = if (enabled && state.error?.contains("belum dimuat", ignoreCase = true) == true) {
+                null
+            } else {
+                state.error
+            }
+            state.copy(isCloudAiEnabled = enabled, error = clearedError)
+        }
     }
 
     suspend fun applyTurboBoost() = withContext(Dispatchers.IO) {
@@ -837,7 +855,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun buildRagContext(relevantChunks: List<VectorChunk>): String {
         val ragBuilder = StringBuilder()
-        ragBuilder.append("=== KONTEKS DARI KITAB GLOSGANISME ===\n\n")
+        ragBuilder.append("=== KONTEKS DARI KITAB XELOSGANO ===\n\n")
         relevantChunks.forEachIndexed { idx, chunk ->
             val sourceLabel = "${chunk.kitabName}, ${chunk.bab} ${chunk.ayat}".trim()
             ragBuilder.append("[Sumber ${idx + 1} — $sourceLabel]\n")
@@ -946,7 +964,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             currentDetail.session ?: return
         }
 
-        val now = System.currentTimeMillis()
+        val maxExistingId = baseSession.messages.maxOfOrNull { it.id } ?: 0L
+        val now = maxOf(System.currentTimeMillis(), maxExistingId + 1L)
         val attachmentDisplayName = when {
             attachedFileName != null && isZipAttachment && attachedFileSizeBytes != null ->
                 "$attachedFileName (${formatAttachmentSize(attachedFileSizeBytes)})"
@@ -1013,13 +1032,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             isAgentContinuation ||
             (isExtractIntent && activeZipPath != null && currentDetail.isRootAvailable)
 
-        currentGenerationJob = viewModelScope.launch {
+        currentGenerationJob = viewModelScope.launch(Dispatchers.IO) {
             ChatStorage.saveSessions(getApplication(), sortedAfterUser)
 
             val settings = SettingsRepository.load(getApplication())
-            val memoryContext = withContext(Dispatchers.IO) {
-                AgentMemoryRepository.getRelevantForPrompt(getApplication(), trimmedText)
-            }
+            val memoryContext = AgentMemoryRepository.getRelevantForPrompt(getApplication(), trimmedText)
 
             // 0. Cek Rule-Based AI (FAQ / Tanya Jawab)
             if (RuleBasedRepository.isRuleBasedLoaded) {
@@ -1028,7 +1045,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     question = trimmedText,
                     entries = RuleBasedRepository.entries
                 )
-                val replyTime = System.currentTimeMillis()
+                val replyTime = maxOf(System.currentTimeMillis(), userMessage.id + 1L)
                 val durationSeconds = (replyTime - startTime) / 1000f
                 val estimatedTokens = if (ruleBasedAnswer.isBlank()) 0 else (ruleBasedAnswer.trim().length / 4).coerceAtLeast(1)
                 val tokPerSec = if (durationSeconds > 0f) estimatedTokens / durationSeconds else 0f
@@ -1075,7 +1092,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val cacheStartTime = System.currentTimeMillis()
                 val cachedAnswer = ScriptCacheRepository.getCachedAnswer(getApplication(), trimmedText)
                 if (cachedAnswer != null) {
-                    val replyTime = System.currentTimeMillis()
+                    val replyTime = maxOf(System.currentTimeMillis(), userMessage.id + 1L)
                     val durationSeconds = (replyTime - cacheStartTime) / 1000f
                     val estimatedTokens = if (cachedAnswer.isBlank()) 0 else (cachedAnswer.trim().length / 4).coerceAtLeast(1)
                     val tokPerSec = if (durationSeconds > 0f) estimatedTokens / durationSeconds else 0f
@@ -1133,43 +1150,136 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 _detailState.update {
-                    it.copy(streamingText = "☁️ Menghubungi OpenRouter (${settings.openRouterModel})...")
+                    it.copy(
+                        searchCount = 0,
+                        streamingText = "☁️ Menghubungi OpenRouter (${settings.openRouterModel})..."
+                    )
                 }
 
                 try {
                     val startTime = System.currentTimeMillis()
-                    val historyMessages = sessionWithUserMsg.messages.takeLast(10)
+                    val cloudMessages = sessionWithUserMsg.messages.takeLast(10).toMutableList()
                     val cloudSystemPrompt = buildString {
                         append(settings.systemPrompt)
                         append("\n\nPENTING (GODOT GAME DEVELOPMENT & PENULISAN FILE):\nJika pengguna meminta dibuatkan game Godot:\n- Buat 3 file: `project.godot`, `main.tscn`, dan `main.gd`.\n- Gunakan format `.tscn` Godot 4.x yang valid (ext_resource, sub_resource, node seperti Node3D, MeshInstance3D, Camera3D, CharacterBody3D, Sprite2D, dll).\n- Tulis GDScript dengan sintaks Godot 4 (extends Node, func _ready(), func _process(delta)).\n- Untuk menulis file, JANGAN gunakan `cat > << EOF`. Gunakan perintah `[SHELL] echo '[BASE64_CONTENT]' | base64 -d > [PATH]`. Pastikan tidak ada backtick (```) atau karakter aneh.\nContoh: [SHELL] echo 'ZXh0ZW5kcyBNZXNoSW5zdGFuY2UzRA==' | base64 -d > /sdcard/game/main.gd")
                         append("\n\nAKSES TERMUX & ALAT LINUX:\nKamu memiliki akses ke Termux. Kamu bisa menggunakan perintah Python, Node.js, GCC, Git, FFmpeg, dan alat Linux lainnya. Gunakan perintah [SHELL] untuk menjalankannya.")
+                        if (OfflineWebRepository.isEnabled()) {
+                            append("\n\n")
+                            append(SettingsRepository.SEARCH_TOOL_SECTION)
+                        }
                         if (memoryContext.isNotBlank()) {
                             append("\n\n")
                             append(memoryContext)
                         }
                     }
-                    val cloudResponse = OpenRouterRepository.generate(
-                        messages = historyMessages,
-                        apiKey = settings.openRouterApiKey,
-                        model = settings.openRouterModel,
-                        systemPrompt = cloudSystemPrompt
-                    )
 
-                    if (settings.isScriptCacheEnabled) {
-                        ScriptCacheRepository.saveCachedAnswer(getApplication(), trimmedText, cloudResponse)
+                    var cloudSearchCount = 0
+                    var cloudResponse = ""
+                    val cloudToolExecutions = mutableListOf<ToolExecution>()
+                    val cloudWebSources = mutableListOf<WebSource>()
+                    val cloudSources = mutableListOf<String>()
+                    val cloudSearchLogs = mutableListOf<String>()
+
+                    var searchLoopIteration = 0
+                    while (searchLoopIteration <= MAX_SEARCH_TOOL_CALLS) {
+                        cloudResponse = OpenRouterRepository.generate(
+                            messages = cloudMessages.takeLast(10),
+                            apiKey = settings.openRouterApiKey,
+                            model = settings.openRouterModel,
+                            systemPrompt = cloudSystemPrompt
+                        )
+                        val searchQuery = parseSearchDirective(cloudResponse)
+                        if (searchQuery == null) break
+
+                        if (cloudSearchCount < MAX_SEARCH_TOOL_CALLS) {
+                            cloudSearchCount++
+                            _detailState.update {
+                                it.copy(
+                                    searchCount = cloudSearchCount,
+                                    streamingText = "🔍 Mencari di internet: $searchQuery"
+                                )
+                            }
+                            val (formattedResult, uiLog, foundSources) = executeOfflineSearchTool(searchQuery)
+                            cloudSearchLogs.add(uiLog)
+                            cloudToolExecutions.add(
+                                ToolExecution(
+                                    tool = "Search",
+                                    args = searchQuery,
+                                    output = if (formattedResult.isNotBlank()) "$uiLog\n\n$formattedResult" else uiLog
+                                )
+                            )
+                            foundSources.forEach { src ->
+                                if (cloudWebSources.none { it.url == src.url }) {
+                                    cloudWebSources.add(src)
+                                }
+                            }
+                            if (foundSources.isNotEmpty() && "🌐 Web (DuckDuckGo)" !in cloudSources) {
+                                cloudSources.add("🌐 Web (DuckDuckGo)")
+                            }
+
+                            val feedbackText = if (formattedResult.isNotBlank()) {
+                                "$formattedResult\n\nGunakan hasil pencarian di atas untuk menjawab pertanyaan pengguna. Jika masih butuh info lain, panggil [Search] <query>."
+                            } else {
+                                "Hasil pencarian internet untuk '$searchQuery':\nTidak ada artikel yang cocok.\n\nCoba kata kunci lain dengan [Search] <query> atau jawab berdasarkan pengetahuan yang ada."
+                            }
+                            cloudMessages.add(ChatMessage(role = "assistant", content = cloudResponse))
+                            cloudMessages.add(ChatMessage(role = "user", content = feedbackText))
+                            _detailState.update {
+                                it.copy(streamingText = "$uiLog\n\n☁️ Menganalisis hasil pencarian...")
+                            }
+                            searchLoopIteration++
+                            continue
+                        } else {
+                            cloudMessages.add(ChatMessage(role = "assistant", content = cloudResponse))
+                            cloudMessages.add(
+                                ChatMessage(
+                                    role = "user",
+                                    content = "Batas maksimal $MAX_SEARCH_TOOL_CALLS pencarian [Search] telah tercapai. Jawab pertanyaan pengguna berdasarkan informasi yang sudah diperoleh."
+                                )
+                            )
+                            cloudResponse = OpenRouterRepository.generate(
+                                messages = cloudMessages.takeLast(10),
+                                apiKey = settings.openRouterApiKey,
+                                model = settings.openRouterModel,
+                                systemPrompt = cloudSystemPrompt
+                            )
+                            break
+                        }
                     }
 
-                    val replyTime = System.currentTimeMillis()
+                    val cloudThinkingText = parseThinkingBlocks(cloudResponse)
+                    val cloudWithoutThinking = if (cloudThinkingText != null) {
+                        stripThinkingBlocks(cloudResponse).ifBlank { cloudResponse }
+                    } else {
+                        cloudResponse
+                    }
+                    val cloudCleanBody = stripToolDirectivesForSummary(cloudWithoutThinking)
+                        .ifBlank { cloudWithoutThinking }
+                    val cloudDisplayContent = if (cloudSearchLogs.isNotEmpty()) {
+                        "${cloudSearchLogs.joinToString("\n")}\n\n$cloudCleanBody"
+                    } else {
+                        cloudCleanBody
+                    }
+
+                    if (settings.isScriptCacheEnabled) {
+                        ScriptCacheRepository.saveCachedAnswer(getApplication(), trimmedText, cloudDisplayContent)
+                    }
+
+                    val replyTime = maxOf(System.currentTimeMillis(), userMessage.id + 1L)
                     val durationSeconds = (replyTime - startTime) / 1000f
-                    val estimatedTokens = if (cloudResponse.isBlank()) 0 else (cloudResponse.trim().length / 4).coerceAtLeast(1)
+                    val estimatedTokens = if (cloudDisplayContent.isBlank()) 0 else (cloudDisplayContent.trim().length / 4).coerceAtLeast(1)
                     val tokPerSec = if (durationSeconds > 0f) estimatedTokens / durationSeconds else 0f
                     val assistantMessage = ChatMessage(
                         id = replyTime,
                         role = "assistant",
-                        content = cloudResponse,
+                        content = cloudDisplayContent,
                         timestamp = replyTime,
+                        sources = cloudSources,
+                        webSources = if (cloudWebSources.isNotEmpty()) cloudWebSources.toList() else null,
                         tokenCount = estimatedTokens,
-                        tokensPerSecond = tokPerSec
+                        tokensPerSecond = tokPerSec,
+                        thinkingText = cloudThinkingText,
+                        toolExecutions = if (cloudToolExecutions.isNotEmpty()) cloudToolExecutions.toList() else null
                     )
 
                     val finalSession = sessionWithUserMsg.copy(
@@ -1188,13 +1298,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             streamingText = null,
                             isGenerating = false,
                             error = null,
+                            searchCount = cloudSearchCount,
                             attachedFileName = null,
                             attachedFileContent = null
                         )
                     }
 
                     if (_detailState.value.isTtsEnabled) {
-                        ttsManager?.speak(cloudResponse)
+                        ttsManager?.speak(cloudDisplayContent)
                     }
 
                     ChatStorage.saveSessions(getApplication(), latestList)
@@ -1204,7 +1315,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             AgentMemoryRepository.extractFromConversation(
                                 context = appContext,
                                 userMessage = trimmedText,
-                                assistantReply = cloudResponse
+                                assistantReply = cloudDisplayContent
                             )
                         }
                     }
@@ -1242,7 +1353,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ScriptCacheRepository.saveCachedAnswer(getApplication(), trimmedText, finalContent)
                     }
 
-                    val replyTime = System.currentTimeMillis()
+                    val replyTime = maxOf(System.currentTimeMillis(), userMessage.id + 1L)
                     val durationSeconds = (replyTime - startTime) / 1000f
                     val estimatedTokens = if (finalContent.isBlank()) 0 else (finalContent.trim().length / 4).coerceAtLeast(1)
                     val tokPerSec = if (durationSeconds > 0f) estimatedTokens / durationSeconds else 0f
@@ -1394,6 +1505,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 var shellOutput: String? = null
                 var finalAssistantContent = ""
+                var parsedThinkingText: String? = null
+                var parsedToolExecutions: List<ToolExecution>? = null
                 var reachedIterationLimit = false
 
                 var nextTaskPromptToTrigger: String? = null
@@ -1401,52 +1514,137 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 var updatedTaskIndex = baseSession.currentTaskIndex
 
                 if (!isRootAgentActive) {
-                    val formattedPrompt = buildMultiTurnChatMLPrompt(
-                        messages = sessionWithUserMsg.messages,
-                        settings = settings,
-                        ragContext = ragContext,
-                        webSearchContext = webSearchContext,
-                        rootAgentEnabled = false,
-                        executionMode = baseSession.executionMode,
-                        memoryContext = memoryContext
-                    )
+                    val localBudget = (settings.nCtx * 3).coerceIn(3000, 40000)
+                    val sysOverhead = settings.systemPrompt.length + (memoryContext.length) + (ragContext?.length ?: 0) + (webSearchContext?.length ?: 0)
+                    val msgBudget = (localBudget - sysOverhead).coerceAtLeast(1000)
+                    val localMessages = sessionWithUserMsg.messages.toMutableList()
+                    var localSearchCount = 0
+                    val localToolExecutions = mutableListOf<ToolExecution>()
+                    val localSearchLogs = mutableListOf<String>()
+                    var initialText = ""
 
-                    val initialRaw = if (isVisionReady && visionHandle != 0L && attachedImgBytes != null) {
-                        runNativeVisionInference(
-                            handle = visionHandle,
-                            prompt = formattedPrompt,
-                            imageBytes = attachedImgBytes,
-                            imageWidth = attachedImgW,
-                            imageHeight = attachedImgH,
-                            settings = settings
-                        ) { token ->
-                            generatedTokenCount.incrementAndGet()
-                            _detailState.update { state ->
-                                val accumulated = (state.streamingText ?: "") + token
-                                state.copy(streamingText = accumulated.substringBefore("<|im_end|>"))
+                    var searchLoopIteration = 0
+                    while (searchLoopIteration <= MAX_SEARCH_TOOL_CALLS) {
+                        val compactedMessages = compactAgentMessages(localMessages, msgBudget)
+                        val formattedPrompt = buildMultiTurnChatMLPrompt(
+                            messages = compactedMessages,
+                            settings = settings,
+                            ragContext = ragContext,
+                            webSearchContext = if (searchLoopIteration == 0) webSearchContext else null,
+                            rootAgentEnabled = false,
+                            executionMode = baseSession.executionMode,
+                            memoryContext = memoryContext
+                        )
+
+                        if (searchLoopIteration > 0) {
+                            _detailState.update { it.copy(streamingText = null) }
+                        }
+
+                        val initialRaw = if (searchLoopIteration == 0 && isVisionReady && visionHandle != 0L && attachedImgBytes != null) {
+                            runNativeVisionInference(
+                                handle = visionHandle,
+                                prompt = formattedPrompt,
+                                imageBytes = attachedImgBytes,
+                                imageWidth = attachedImgW,
+                                imageHeight = attachedImgH,
+                                settings = settings
+                            ) { token ->
+                                generatedTokenCount.incrementAndGet()
+                                _detailState.update { state ->
+                                    val accumulated = (state.streamingText ?: "") + token
+                                    state.copy(streamingText = accumulated.substringBefore("<|im_end|>"))
+                                }
+                            }
+                        } else {
+                            runNativeInference(handle, formattedPrompt, settings) { token ->
+                                generatedTokenCount.incrementAndGet()
+                                _detailState.update { state ->
+                                    val accumulated = (state.streamingText ?: "") + token
+                                    state.copy(streamingText = accumulated.substringBefore("<|im_end|>"))
+                                }
                             }
                         }
-                    } else {
-                        runNativeInference(handle, formattedPrompt, settings) { token ->
-                            generatedTokenCount.incrementAndGet()
-                            _detailState.update { state ->
-                                val accumulated = (state.streamingText ?: "") + token
-                                state.copy(streamingText = accumulated.substringBefore("<|im_end|>"))
+
+                        val initialCleaned = initialRaw.substringBefore("<|im_end|>").trim()
+                        initialText = if (initialCleaned.isNotEmpty()) initialCleaned else initialRaw.trim()
+
+                        val searchQuery = parseSearchDirective(initialText)
+                        if (searchQuery == null) break
+
+                        if (localSearchCount < MAX_SEARCH_TOOL_CALLS) {
+                            localSearchCount++
+                            _detailState.update {
+                                it.copy(
+                                    searchCount = localSearchCount,
+                                    streamingText = "🔍 Mencari di internet: $searchQuery"
+                                )
                             }
+                            val (formattedResult, uiLog, foundSources) = executeOfflineSearchTool(searchQuery)
+                            localSearchLogs.add(uiLog)
+                            localToolExecutions.add(
+                                ToolExecution(
+                                    tool = "Search",
+                                    args = searchQuery,
+                                    output = if (formattedResult.isNotBlank()) "$uiLog\n\n$formattedResult" else uiLog
+                                )
+                            )
+                            foundSources.forEach { src ->
+                                if (currentWebSources.none { it.url == src.url }) {
+                                    currentWebSources.add(src)
+                                }
+                            }
+                            if (foundSources.isNotEmpty() && "🌐 Web (DuckDuckGo)" !in retrievedSources) {
+                                retrievedSources.add("🌐 Web (DuckDuckGo)")
+                            }
+                            val feedbackText = if (formattedResult.isNotBlank()) {
+                                "$formattedResult\n\nGunakan hasil pencarian di atas untuk menjawab pertanyaan pengguna. Jika masih butuh info lain, panggil [Search] <query>."
+                            } else {
+                                "Hasil pencarian internet untuk '$searchQuery':\nTidak ada artikel yang cocok.\n\nCoba kata kunci lain dengan [Search] <query> atau jawab berdasarkan pengetahuan yang ada."
+                            }
+                            localMessages.add(ChatMessage(role = "assistant", content = initialText))
+                            localMessages.add(ChatMessage(role = "user", content = feedbackText))
+                            _detailState.update {
+                                it.copy(streamingText = "$uiLog\n\n🤖 Menganalisis hasil pencarian...")
+                            }
+                            searchLoopIteration++
+                            continue
+                        } else {
+                            break
                         }
                     }
 
-                    val initialCleaned = initialRaw.substringBefore("<|im_end|>").trim()
-                    val initialText = if (initialCleaned.isNotEmpty()) initialCleaned else initialRaw.trim()
-                    finalAssistantContent = if (!activeFilterKitab.isNullOrBlank() && retrievedSources.isNotEmpty()) {
-                        "🔍 Mencari di: $activeFilterKitab\n\n$initialText"
+                    parsedThinkingText = parseThinkingBlocks(initialText)
+                    val initialWithoutThinking = if (parsedThinkingText != null) {
+                        stripThinkingBlocks(initialText).ifBlank { initialText }
                     } else {
                         initialText
+                    }
+                    val initialDisplayText = stripToolDirectivesForSummary(initialWithoutThinking)
+                        .ifBlank { initialWithoutThinking }
+                    if (localToolExecutions.isNotEmpty()) {
+                        parsedToolExecutions = localToolExecutions.toList()
+                    }
+                    _detailState.update { it.copy(searchCount = localSearchCount) }
+                    finalAssistantContent = buildString {
+                        if (!activeFilterKitab.isNullOrBlank() && retrievedSources.isNotEmpty()) {
+                            append("🔍 Mencari di: $activeFilterKitab\n\n")
+                        }
+                        if (localSearchLogs.isNotEmpty()) {
+                            append(localSearchLogs.joinToString("\n"))
+                            append("\n\n")
+                        }
+                        append(initialDisplayText)
                     }
                 } else {
                     if (isCloudActive && settings.openRouterApiKey.isBlank()) {
                         throw IllegalStateException("API Key OpenRouter belum diatur. Masukkan API Key di Pengaturan Lanjutan.")
                     }
+
+                    val isLocal = !isCloudActive && (ModelHandleHolder.handle != 0L || (isVisionReady && visionHandle != 0L))
+                    val activeToolMode = settings.getActiveToolMode(getApplication(), isLocal)
+                    val activeToolCallFormat = SettingsRepository.loadToolCallFormat(getApplication())
+                    val effectiveAgentSettings = settings.copy(toolCallFormat = activeToolCallFormat)
+                    val effectiveNCtx = LlamaNativeBridge.getValidatedNCtx(settings.nCtx)
 
                     val hardCapIterations = 50
                     var currentMaxIterations = if (settings.isDynamicPlanningEnabled) {
@@ -1464,7 +1662,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     val reactMessages = sessionWithUserMsg.messages.toMutableList()
                     val accumulatedObservations = mutableListOf<String>()
+                    val accumulatedThoughts = mutableListOf<Pair<Int, String>>()
+                    val accumulatedToolExecutions = mutableListOf<ToolExecution>()
                     var consecutiveErrorCount = 0
+                    var searchCount = 0
+                    _detailState.update { it.copy(searchCount = 0) }
                     var lastAiResponse = ""
                     var activeDynamicPlan: AgentPlan? = if (isAgentContinuation) {
                         withContext(Dispatchers.IO) { AgentPlanRepository.loadPlan(getApplication()) }
@@ -1509,14 +1711,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         val contextBudgetChars = if (isCloudActive) {
                             40000
                         } else {
-                            (settings.nCtx * 3).coerceIn(4000, 40000)
+                            (effectiveNCtx * 3).coerceIn(1200, 40000)
                         }
-                        val managedMessages = compactAgentMessages(reactMessages, contextBudgetChars)
 
                         // Kirim prompt + state + konteks terkelola ke AI
                         val iterationRaw = if (isCloudActive) {
+                            val managedMessages = compactAgentMessages(reactMessages, contextBudgetChars)
                             val baseCloudSystemPrompt = buildAgentSystemPrompt(
-                                settings = settings,
+                                settings = effectiveAgentSettings,
+                                toolMode = activeToolMode,
                                 planMemory = stateMemoryText,
                                 memoryContext = memoryContext
                             )
@@ -1541,15 +1744,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             _detailState.update { it.copy(streamingText = cloudRes) }
                             cloudRes
                         } else if (iteration == 0 && isVisionReady && visionHandle != 0L && attachedImgBytes != null) {
+                            val maxSystemChars = (contextBudgetChars * 0.6f).toInt().coerceAtLeast(750)
+                            val systemEstimate = buildAgentSystemPrompt(
+                                settings = effectiveAgentSettings,
+                                toolMode = activeToolMode,
+                                planMemory = stateMemoryText,
+                                memoryContext = memoryContext,
+                                maxSystemChars = maxSystemChars
+                            ).length + (ragContext?.length ?: 0) + (webSearchContext?.length ?: 0)
+                            val remainingMsgBudget = (contextBudgetChars - systemEstimate).coerceAtLeast(450)
+                            val managedMessages = compactAgentMessages(reactMessages, remainingMsgBudget)
                             val visionPrompt = buildMultiTurnChatMLPrompt(
                                 messages = managedMessages,
-                                settings = settings,
+                                settings = effectiveAgentSettings,
                                 ragContext = ragContext,
                                 webSearchContext = webSearchContext,
                                 rootAgentEnabled = true,
                                 executionMode = baseSession.executionMode,
                                 planMemory = stateMemoryText,
-                                memoryContext = memoryContext
+                                memoryContext = memoryContext,
+                                maxSystemChars = maxSystemChars,
+                                toolMode = activeToolMode
                             )
                             runNativeVisionInference(
                                 handle = visionHandle,
@@ -1566,15 +1781,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                             }
                         } else {
+                            val maxSystemChars = (contextBudgetChars * 0.6f).toInt().coerceAtLeast(750)
+                            val activeRag = if (iteration == 0) ragContext else null
+                            val activeWeb = if (iteration == 0) webSearchContext else null
+                            val systemEstimate = buildAgentSystemPrompt(
+                                settings = effectiveAgentSettings,
+                                toolMode = activeToolMode,
+                                planMemory = stateMemoryText,
+                                memoryContext = memoryContext,
+                                maxSystemChars = maxSystemChars
+                            ).length + (activeRag?.length ?: 0) + (activeWeb?.length ?: 0)
+                            val remainingMsgBudget = (contextBudgetChars - systemEstimate).coerceAtLeast(450)
+                            val managedMessages = compactAgentMessages(reactMessages, remainingMsgBudget)
                             val localPrompt = buildMultiTurnChatMLPrompt(
                                 messages = managedMessages,
-                                settings = settings,
-                                ragContext = if (iteration == 0) ragContext else null,
-                                webSearchContext = if (iteration == 0) webSearchContext else null,
+                                settings = effectiveAgentSettings,
+                                ragContext = activeRag,
+                                webSearchContext = activeWeb,
                                 rootAgentEnabled = true,
                                 executionMode = baseSession.executionMode,
                                 planMemory = stateMemoryText,
-                                memoryContext = memoryContext
+                                memoryContext = memoryContext,
+                                maxSystemChars = maxSystemChars,
+                                toolMode = activeToolMode
                             )
                             runNativeInference(handle, localPrompt, settings) { token ->
                                 generatedTokenCount.incrementAndGet()
@@ -1588,6 +1817,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         val cleanedResponse = iterationRaw.substringBefore("<|im_end|>").trim()
                         val aiText = if (cleanedResponse.isNotEmpty()) cleanedResponse else iterationRaw.trim()
                         lastAiResponse = aiText
+                        parseThinkingBlocks(aiText)?.let { thought ->
+                            accumulatedThoughts.add((iteration + 1) to thought)
+                        }
 
                         // Parse Dynamic ReAct Planning ([PLAN] dan [EXTEND +N]) jika diaktifkan
                         val parsedDynamicPlan = if (settings.isDynamicPlanningEnabled) parseDynamicPlan(aiText) else null
@@ -1642,10 +1874,65 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
 
-                        // Parse respons: [TOOL], [DONE], [ASK_USER] (+ fallback <tool_call> music)
-                        val parsed = parseOpenInterpreterResponse(aiText)
-                        val hasMusicTool = aiText.contains("<tool_call", ignoreCase = true)
+                        // Parse respons sesuai pilihan format: TOOL, TOOL_CALLS_JSON, TOOL_CALL_XML, atau AUTO
+                        val parsed = parseOpenInterpreterResponse(aiText, activeToolCallFormat)
+                        val searchQuery = parseSearchDirective(aiText)
+                        val hasMusicTool = hasMusicToolCall(aiText)
                         val hasExecutableTools = parsed.tools.isNotEmpty() || hasMusicTool
+
+                        // Eksekusi tool khusus [Search] (maksimal 3 pencarian per tugas)
+                        if (searchQuery != null) {
+                            if (searchCount < MAX_SEARCH_TOOL_CALLS) {
+                                searchCount++
+                                _detailState.update {
+                                    it.copy(
+                                        searchCount = searchCount,
+                                        streamingText = "🔍 Mencari di internet: $searchQuery"
+                                    )
+                                }
+                                val (formattedResult, uiLog, foundSources) = executeOfflineSearchTool(searchQuery)
+                                accumulatedObservations.add(uiLog)
+                                accumulatedToolExecutions.add(
+                                    ToolExecution(
+                                        tool = "Search",
+                                        args = searchQuery,
+                                        output = if (formattedResult.isNotBlank()) "$uiLog\n\n$formattedResult" else uiLog
+                                    )
+                                )
+                                foundSources.forEach { src ->
+                                    if (currentWebSources.none { it.url == src.url }) {
+                                        currentWebSources.add(src)
+                                    }
+                                }
+                                if (foundSources.isNotEmpty() && "🌐 Web (DuckDuckGo)" !in retrievedSources) {
+                                    retrievedSources.add("🌐 Web (DuckDuckGo)")
+                                }
+                                val searchFeedback = if (formattedResult.isNotBlank()) {
+                                    "$formattedResult\n\nLanjutkan berdasarkan hasil pencarian di atas: jawab pertanyaan user, panggil [Search] lagi jika perlu, atau akhiri dengan [DONE]."
+                                } else {
+                                    "Hasil pencarian internet untuk '$searchQuery':\nTidak ada artikel yang cocok.\n\nCoba kata kunci lain dengan [Search] <query> atau jawab berdasarkan informasi yang ada dan akhiri dengan [DONE]."
+                                }
+                                iteration++
+                                reactMessages.add(ChatMessage(role = "assistant", content = aiText))
+                                reactMessages.add(ChatMessage(role = "user", content = searchFeedback))
+                                _detailState.update {
+                                    it.copy(streamingText = "$uiLog\n\nLanjut merencanakan langkah berikutnya...")
+                                }
+                                continue
+                            } else if (!hasExecutableTools && !parsed.hasDone && parsed.askUserQuestion == null) {
+                                iteration++
+                                if (iteration < currentMaxIterations) {
+                                    reactMessages.add(ChatMessage(role = "assistant", content = aiText))
+                                    reactMessages.add(
+                                        ChatMessage(
+                                            role = "user",
+                                            content = "Batas maksimal $MAX_SEARCH_TOOL_CALLS pencarian [Search] telah tercapai. Jawab pertanyaan user berdasarkan informasi yang sudah ada dan akhiri dengan [DONE]."
+                                        )
+                                    )
+                                    continue
+                                }
+                            }
+                        }
 
                         // Jika tidak ada tool yang perlu dijalankan -> cek [ASK_USER], [PLAN]/[EXTEND] saja, atau [DONE]
                         if (!hasExecutableTools) {
@@ -1657,7 +1944,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 withContext(Dispatchers.IO) {
                                     AgentStateRepository.save(getApplication(), activeState)
                                 }
-                                finalAssistantContent = if (accumulatedObservations.isNotEmpty()) {
+                                finalAssistantContent = if (accumulatedObservations.isNotEmpty() && accumulatedToolExecutions.isEmpty()) {
                                     "${accumulatedObservations.joinToString("\n\n")}\n\n❓ ${parsed.askUserQuestion}"
                                 } else {
                                     "❓ ${parsed.askUserQuestion}"
@@ -1678,7 +1965,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     continue
                                 } else {
                                     reachedIterationLimit = true
-                                    finalAssistantContent = "${accumulatedObservations.joinToString("\n\n")}\n\nℹ️ Batas maksimal $currentMaxIterations iterasi Agent tercapai."
+                                    finalAssistantContent = if (accumulatedObservations.isNotEmpty() && accumulatedToolExecutions.isEmpty()) {
+                                        "${accumulatedObservations.joinToString("\n\n")}\n\nℹ️ Batas maksimal $currentMaxIterations iterasi Agent tercapai."
+                                    } else {
+                                        "ℹ️ Batas maksimal $currentMaxIterations iterasi Agent tercapai."
+                                    }
                                     break
                                 }
                             }
@@ -1693,10 +1984,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                             val cleanDisplay = stripToolDirectivesForSummary(aiText)
                             finalAssistantContent = when {
-                                cleanDisplay.isNotEmpty() && accumulatedObservations.isNotEmpty() ->
+                                cleanDisplay.isNotEmpty() && accumulatedObservations.isNotEmpty() && accumulatedToolExecutions.isEmpty() ->
                                     "${accumulatedObservations.joinToString("\n\n")}\n\n$cleanDisplay"
                                 cleanDisplay.isNotEmpty() -> cleanDisplay
-                                accumulatedObservations.isNotEmpty() -> accumulatedObservations.joinToString("\n\n")
+                                accumulatedToolExecutions.isEmpty() && accumulatedObservations.isNotEmpty() ->
+                                    accumulatedObservations.joinToString("\n\n")
                                 else -> "✅ Tugas selesai."
                             }
 
@@ -1721,8 +2013,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                         // Tool Batching:
                         // - Read-only (paralel): read_file, glob, grep, list_dir, fetch_url, web_search, load_skill, list_skills, get_device_info, clipboard_get, screen_dump, get_file_info, find_files, read_lines, get_env, list_processes, get_network_info, get_installed_apps, recall
-                        // - Write/Execute (sekuensial): write_file, edit_file, run_shell, run_python, run_js, extract_zip, spawn_subagent, run_node, curl_download, install_pkg, send_intent, screenshot, notify, clipboard_set, tap, swipe, zip_files, unzip_file, mkdir, delete_file, move_file, copy_file, append_file, truncate_file, http_post, kill_process, vibrate, toast, open_app, remember
+                        // - Read-only (paralel): ..., list_zip
+                        // - Write/Execute (sekuensial): write_file, edit_file, run_shell, run_python, run_js, extract_zip, spawn_subagent, run_node, curl_download, install_pkg, send_intent, screenshot, notify, clipboard_set, tap, swipe, zip_files, unzip_file, mkdir, delete_file, delete_path, make_folder, zip_create, zip_extract, move_file, copy_file, append_file, truncate_file, http_post, kill_process, vibrate, toast, open_app, remember
                         val iterLogs = mutableListOf<String>()
+                        val iterToolFeedbackItems = mutableListOf<Triple<String, String, String>>() // callId, toolName, truncatedOutput
                         val newCompletedSteps = activeState.completedSteps.toMutableList()
                         var iterHadError = false
                         var iterErrorMessage = ""
@@ -1746,7 +2040,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                                 toolName = toolLabel,
                                                 args = indexedCall.value.args,
                                                 context = getApplication(),
-                                                preferCloudSubagent = isCloudActive
+                                                preferCloudSubagent = isCloudActive,
+                                                toolMode = activeToolMode
                                             )
                                             indexedCall.index to (toolLabel to out)
                                         }
@@ -1782,7 +2077,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                             toolName = toolLabel,
                                             args = indexedCall.value.args,
                                             context = getApplication(),
-                                            preferCloudSubagent = isCloudActive
+                                            preferCloudSubagent = isCloudActive,
+                                            toolMode = activeToolMode
                                         )
                                     }
                                 } else {
@@ -1799,7 +2095,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                         toolName = toolLabel,
                                         args = indexedCall.value.args,
                                         context = getApplication(),
-                                        preferCloudSubagent = isCloudActive
+                                        preferCloudSubagent = isCloudActive,
+                                        toolMode = activeToolMode
                                     )
                                 }
 
@@ -1832,27 +2129,45 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     newCompletedSteps.add("[$toolLabel] $firstArgLine")
                                 }
 
-                                iterLogs.add("🛠️ [$toolLabel] `$firstArgLine`:\n${truncateAgentObservation(toolOutput, 3500)}")
+                                val truncatedOutput = truncateAgentObservation(toolOutput, 3500)
+                                val effectiveCallId = indexedCall.value.callId ?: "call-${indexedCall.index + 1}"
+                                iterToolFeedbackItems.add(Triple(effectiveCallId, toolLabel, truncatedOutput))
+                                accumulatedToolExecutions.add(
+                                    ToolExecution(
+                                        tool = toolLabel,
+                                        args = indexedCall.value.args.trim(),
+                                        output = truncatedOutput
+                                    )
+                                )
+                                iterLogs.add("🛠️ [$toolLabel] `$firstArgLine`:\n$truncatedOutput")
                             }
                         }
 
                         // Eksekusi <tool_call> music_generator / play_audio jika ada
                         if (!iterHadError && hasMusicTool) {
-                            _detailState.update {
-                                it.copy(streamingText = "🎵 Menjalankan tool Music Generator (iterasi ${iteration + 1})...")
-                            }
-                            val musicResults = executeMusicToolCalls(aiText)
-                            if (musicResults.isNotEmpty()) {
-                                val musicFeedback = musicResults.joinToString("\n")
-                                if (musicFeedback.contains("Error:", ignoreCase = true) ||
-                                    musicFeedback.contains("Gagal", ignoreCase = true)
-                                ) {
-                                    iterHadError = true
-                                    iterErrorMessage = musicFeedback
-                                } else {
-                                    newCompletedSteps.add("[music_generator] selesai")
+                            val allowedTools = SettingsRepository.getToolListForMode(activeToolMode)
+                            if ("music_generator" !in allowedTools && "play_audio" !in allowedTools) {
+                                val modeDisplay = DeviceCapabilityDetector.getModeDisplayName(activeToolMode)
+                                iterHadError = true
+                                iterErrorMessage = "Error: Tool tidak tersedia di mode [$modeDisplay]. Naikkan mode di Pengaturan Lanjutan atau pilih 'Auto'."
+                                iterLogs.add(iterErrorMessage)
+                            } else {
+                                _detailState.update {
+                                    it.copy(streamingText = "🎵 Menjalankan tool Music Generator (iterasi ${iteration + 1})...")
                                 }
-                                iterLogs.add(musicFeedback)
+                                val musicResults = executeMusicToolCalls(aiText)
+                                if (musicResults.isNotEmpty()) {
+                                    val musicFeedback = musicResults.joinToString("\n")
+                                    if (musicFeedback.contains("Error:", ignoreCase = true) ||
+                                        musicFeedback.contains("Gagal", ignoreCase = true)
+                                    ) {
+                                        iterHadError = true
+                                        iterErrorMessage = musicFeedback
+                                    } else {
+                                        newCompletedSteps.add("[music_generator] selesai")
+                                    }
+                                    iterLogs.add(musicFeedback)
+                                }
                             }
                         }
 
@@ -1888,7 +2203,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     _listState.update { it.copy(isTaskRunning = false) }
                                     _detailState.update { it.copy(isTaskRunning = false) }
                                 }
-                                finalAssistantContent = "${accumulatedObservations.joinToString("\n\n")}\n\n❌ Tool gagal setelah $maxRetriesPerStep percobaan perbaikan: $iterErrorMessage"
+                                finalAssistantContent = if (accumulatedToolExecutions.isEmpty() && accumulatedObservations.isNotEmpty()) {
+                                    "${accumulatedObservations.joinToString("\n\n")}\n\n❌ Tool gagal setelah $maxRetriesPerStep percobaan perbaikan: $iterErrorMessage"
+                                } else {
+                                    "❌ Tool gagal setelah $maxRetriesPerStep percobaan perbaikan: $iterErrorMessage"
+                                }
                                 break
                             }
 
@@ -1904,13 +2223,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             _detailState.update {
                                 it.copy(streamingText = "⚠️ Tool gagal, mengirim error ke AI untuk perbaikan ($consecutiveErrorCount/$maxRetriesPerStep)...")
                             }
-                            reactMessages.add(ChatMessage(role = "assistant", content = aiText))
-                            reactMessages.add(
-                                ChatMessage(
-                                    role = "user",
-                                    content = "Tool gagal: ${truncateAgentObservation(iterErrorMessage, 2500)}. Perbaiki dan coba lagi."
+                            val useJsonToolRole = iterToolFeedbackItems.isNotEmpty() && (
+                                activeToolCallFormat == SettingsRepository.TOOL_FORMAT_JSON ||
+                                    parsed.tools.any { !it.callId.isNullOrBlank() }
                                 )
-                            )
+                            if (useJsonToolRole) {
+                                reactMessages.add(
+                                    ChatMessage(
+                                        role = "assistant",
+                                        content = extractJsonObjectString(aiText) ?: aiText
+                                    )
+                                )
+                                for ((cId, tName, tOut) in iterToolFeedbackItems) {
+                                    reactMessages.add(
+                                        ChatMessage(
+                                            role = "tool",
+                                            toolCallId = cId,
+                                            content = JSONObject().apply {
+                                                put("name", tName)
+                                                put("result", truncateAgentObservation(tOut, 2500))
+                                            }.toString()
+                                        )
+                                    )
+                                }
+                            } else {
+                                reactMessages.add(ChatMessage(role = "assistant", content = aiText))
+                                reactMessages.add(
+                                    ChatMessage(
+                                        role = "user",
+                                        content = "Tool gagal: ${truncateAgentObservation(iterErrorMessage, 2500)}. Perbaiki dan coba lagi."
+                                    )
+                                )
+                            }
                             continue
                         }
 
@@ -1930,16 +2274,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
 
                         if (parsed.askUserQuestion != null) {
-                            finalAssistantContent = "${accumulatedObservations.joinToString("\n\n")}\n\n❓ ${parsed.askUserQuestion}"
+                            finalAssistantContent = if (accumulatedToolExecutions.isEmpty() && accumulatedObservations.isNotEmpty()) {
+                                "${accumulatedObservations.joinToString("\n\n")}\n\n❓ ${parsed.askUserQuestion}"
+                            } else {
+                                "❓ ${parsed.askUserQuestion}"
+                            }
                             break
                         }
 
                         if (parsed.hasDone) {
                             val cleanClosing = stripToolDirectivesForSummary(aiText)
-                            finalAssistantContent = if (cleanClosing.isNotEmpty()) {
-                                "${accumulatedObservations.joinToString("\n\n")}\n\n$cleanClosing"
-                            } else {
-                                "${accumulatedObservations.joinToString("\n\n")}\n\n✅ Tugas selesai."
+                            finalAssistantContent = when {
+                                cleanClosing.isNotEmpty() && accumulatedToolExecutions.isEmpty() && accumulatedObservations.isNotEmpty() ->
+                                    "${accumulatedObservations.joinToString("\n\n")}\n\n$cleanClosing"
+                                cleanClosing.isNotEmpty() -> cleanClosing
+                                accumulatedToolExecutions.isEmpty() && accumulatedObservations.isNotEmpty() ->
+                                    "${accumulatedObservations.joinToString("\n\n")}\n\n✅ Tugas selesai."
+                                else -> "✅ Tugas selesai."
                             }
 
                             if (_detailState.value.isTaskRunning && updatedTaskQueue.isNotEmpty()) {
@@ -1972,25 +2323,74 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     streamingText = "🤖 Iterasi ${iteration + 1}/$currentMaxIterations$estimateSuffixNext: Mengevaluasi hasil tool..."
                                 )
                             }
-                            reactMessages.add(ChatMessage(role = "assistant", content = aiText))
-                            reactMessages.add(
-                                ChatMessage(
-                                    role = "user",
-                                    content = "Hasil eksekusi tool:\n$iterationSummary\n\nLanjutkan langkah berikutnya dengan [TOOL], keluarkan [EXTEND +N] jika butuh iterasi tambahan, atau jika sudah selesai kirim ringkasan dan akhiri dengan [DONE]."
+                            val useJsonToolRole = iterToolFeedbackItems.isNotEmpty() && (
+                                activeToolCallFormat == SettingsRepository.TOOL_FORMAT_JSON ||
+                                    parsed.tools.any { !it.callId.isNullOrBlank() }
                                 )
-                            )
+                            if (useJsonToolRole) {
+                                reactMessages.add(
+                                    ChatMessage(
+                                        role = "assistant",
+                                        content = extractJsonObjectString(aiText) ?: aiText
+                                    )
+                                )
+                                for ((cId, tName, tOut) in iterToolFeedbackItems) {
+                                    reactMessages.add(
+                                        ChatMessage(
+                                            role = "tool",
+                                            toolCallId = cId,
+                                            content = JSONObject().apply {
+                                                put("name", tName)
+                                                put("result", tOut)
+                                            }.toString()
+                                        )
+                                    )
+                                }
+                            } else {
+                                reactMessages.add(ChatMessage(role = "assistant", content = aiText))
+                                val nextStepHint = when (activeToolCallFormat) {
+                                    SettingsRepository.TOOL_FORMAT_XML ->
+                                        "Lanjutkan langkah berikutnya dengan <tool_call>, keluarkan [EXTEND +N] jika butuh iterasi tambahan, atau jika sudah selesai kirim ringkasan dan akhiri dengan [DONE]."
+                                    SettingsRepository.TOOL_FORMAT_AUTO ->
+                                        "Lanjutkan langkah berikutnya dengan tool call, keluarkan [EXTEND +N] jika butuh iterasi tambahan, atau jika sudah selesai kirim ringkasan dan akhiri dengan [DONE]."
+                                    else ->
+                                        "Lanjutkan langkah berikutnya dengan [TOOL], keluarkan [EXTEND +N] jika butuh iterasi tambahan, atau jika sudah selesai kirim ringkasan dan akhiri dengan [DONE]."
+                                }
+                                reactMessages.add(
+                                    ChatMessage(
+                                        role = "user",
+                                        content = "Hasil eksekusi tool:\n$iterationSummary\n\n$nextStepHint"
+                                    )
+                                )
+                            }
                         } else {
                             reachedIterationLimit = true
-                            finalAssistantContent = "${accumulatedObservations.joinToString("\n\n")}\n\nℹ️ Batas maksimal $currentMaxIterations iterasi Agent tercapai. Tekan tombol \"Lanjutkan\" untuk meneruskan tugas."
+                            finalAssistantContent = if (accumulatedToolExecutions.isEmpty() && accumulatedObservations.isNotEmpty()) {
+                                "${accumulatedObservations.joinToString("\n\n")}\n\nℹ️ Batas maksimal $currentMaxIterations iterasi Agent tercapai. Tekan tombol \"Lanjutkan\" untuk meneruskan tugas."
+                            } else {
+                                "ℹ️ Batas maksimal $currentMaxIterations iterasi Agent tercapai. Tekan tombol \"Lanjutkan\" untuk meneruskan tugas."
+                            }
                         }
                     }
 
                     if (finalAssistantContent.isBlank()) {
-                        finalAssistantContent = if (accumulatedObservations.isNotEmpty()) {
-                            accumulatedObservations.joinToString("\n\n")
-                        } else {
-                            lastAiResponse
+                        finalAssistantContent = when {
+                            accumulatedToolExecutions.isNotEmpty() -> "✅ Tugas selesai."
+                            accumulatedObservations.isNotEmpty() -> accumulatedObservations.joinToString("\n\n")
+                            else -> stripToolDirectivesForSummary(lastAiResponse).ifBlank { lastAiResponse }
                         }
+                    }
+                    parsedThinkingText = when {
+                        accumulatedThoughts.isEmpty() -> null
+                        accumulatedThoughts.size == 1 -> accumulatedThoughts.first().second
+                        else -> accumulatedThoughts.joinToString("\n\n") { (iter, thought) ->
+                            "Iterasi $iter:\n$thought"
+                        }
+                    }
+                    parsedToolExecutions = if (accumulatedToolExecutions.isNotEmpty()) {
+                        accumulatedToolExecutions.toList()
+                    } else {
+                        null
                     }
                 }
 
@@ -2005,7 +2405,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     finalAssistantContent = OfflineTranslatorHelper.translate(finalAssistantContent, dictionary)
                 }
 
-                val replyTime = System.currentTimeMillis()
+                val replyTime = maxOf(System.currentTimeMillis(), userMessage.id + 1L)
                 val durationSeconds = (replyTime - startTime) / 1000f
                 val countValue = generatedTokenCount.get()
                 val finalTokenCount = if (countValue > 0) {
@@ -2023,7 +2423,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     shellOutput = shellOutput,
                     webSources = if (currentWebSources.isNotEmpty()) currentWebSources.toList() else null,
                     tokenCount = finalTokenCount,
-                    tokensPerSecond = tokPerSec
+                    tokensPerSecond = tokPerSec,
+                    thinkingText = parsedThinkingText,
+                    toolExecutions = parsedToolExecutions
                 )
 
                 val finalSession = sessionWithUserMsg.copy(
@@ -2069,7 +2471,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 // Jika ada tugas berikutnya dalam antrean yang perlu dijalankan:
                 if (nextTaskPromptToTrigger != null && _detailState.value.isTaskRunning) {
-                    sendMessage(sessionId, nextTaskPromptToTrigger, activeFilterKitab)
+                    withContext(Dispatchers.Main) {
+                        sendMessage(sessionId, nextTaskPromptToTrigger, activeFilterKitab)
+                    }
                 }
 
             } catch (_: kotlinx.coroutines.CancellationException) {
@@ -2107,65 +2511,86 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         settings: GenerationSettings,
         onToken: (String) -> Unit
     ): String = withContext(Dispatchers.Default) {
-        val sb = StringBuilder()
-        var completed = false
-        var failure: Throwable? = null
+        ModelHandleHolder.inferenceMutex.withLock {
+            val safeMaxTokens = settings.maxTokens.coerceIn(32, settings.nCtx.coerceAtLeast(256))
+            val sb = StringBuilder()
+            val uiBuffer = StringBuilder()
+            var lastEmitMs = 0L
+            var completed = false
+            var failure: Throwable? = null
 
-        val callback = object : TokenCallback {
-            override fun onToken(token: String) {
-                sb.append(token)
-                onToken(token)
-            }
-
-            override fun onComplete(fullText: String) {
-                completed = true
-                if (fullText.isNotEmpty() && sb.isEmpty()) {
-                    sb.append(fullText)
+            fun flushUiBuffer(force: Boolean = false) {
+                val nowMs = android.os.SystemClock.uptimeMillis()
+                if (uiBuffer.isNotEmpty() && (force || uiBuffer.length >= 16 || nowMs - lastEmitMs >= 80L)) {
+                    val chunk = uiBuffer.toString()
+                    uiBuffer.clear()
+                    lastEmitMs = nowMs
+                    onToken(chunk)
                 }
             }
 
-            override fun onError(error: Throwable) {
-                completed = true
-                failure = error
+            val callback = object : TokenCallback {
+                override fun onToken(token: String) {
+                    sb.append(token)
+                    uiBuffer.append(token)
+                    flushUiBuffer(force = false)
+                }
+
+                override fun onComplete(fullText: String) {
+                    completed = true
+                    if (fullText.isNotEmpty() && sb.isEmpty()) {
+                        sb.append(fullText)
+                        uiBuffer.append(fullText)
+                    }
+                    flushUiBuffer(force = true)
+                }
+
+                override fun onError(error: Throwable) {
+                    completed = true
+                    flushUiBuffer(force = true)
+                    failure = error
+                }
             }
-        }
 
-        try {
-            LlamaNativeBridge.nativeGenerateStreaming(
-                handle = handle,
-                prompt = prompt,
-                maxTokens = settings.maxTokens,
-                temperature = settings.temperature,
-                topK = settings.topK,
-                callback = callback
-            )
-        } catch (_: UnsatisfiedLinkError) {
-            return@withContext LlamaNativeBridge.nativeGenerate(
-                handle = handle,
-                prompt = prompt,
-                maxTokens = settings.maxTokens,
-                temperature = settings.temperature,
-                topK = settings.topK
-            )
-        } catch (t: Throwable) {
-            failure = t
-        }
-
-        if (failure != null && sb.isEmpty()) {
             try {
-                return@withContext LlamaNativeBridge.nativeGenerate(
+                LlamaNativeBridge.nativeGenerateStreaming(
                     handle = handle,
                     prompt = prompt,
-                    maxTokens = settings.maxTokens,
+                    maxTokens = safeMaxTokens,
+                    temperature = settings.temperature,
+                    topK = settings.topK,
+                    callback = callback
+                )
+            } catch (_: UnsatisfiedLinkError) {
+                return@withLock LlamaNativeBridge.nativeGenerate(
+                    handle = handle,
+                    prompt = prompt,
+                    maxTokens = safeMaxTokens,
                     temperature = settings.temperature,
                     topK = settings.topK
                 )
-            } catch (_: Throwable) {
-                throw failure ?: Throwable("Gagal menghasilkan respons model.")
+            } catch (t: Throwable) {
+                failure = t
+            } finally {
+                flushUiBuffer(force = true)
             }
-        }
 
-        sb.toString()
+            if (failure != null && sb.isEmpty()) {
+                try {
+                    return@withLock LlamaNativeBridge.nativeGenerate(
+                        handle = handle,
+                        prompt = prompt,
+                        maxTokens = safeMaxTokens,
+                        temperature = settings.temperature,
+                        topK = settings.topK
+                    )
+                } catch (_: Throwable) {
+                    throw failure ?: Throwable("Gagal menghasilkan respons model.")
+                }
+            }
+
+            sb.toString()
+        }
     }
 
     private suspend fun runNativeVisionInference(
@@ -2177,105 +2602,87 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         settings: GenerationSettings,
         onToken: (String) -> Unit
     ): String = withContext(Dispatchers.Default) {
-        val sb = StringBuilder()
-        var completed = false
-        var failure: Throwable? = null
+        ModelHandleHolder.inferenceMutex.withLock {
+            val safeMaxTokens = settings.maxTokens.coerceIn(32, settings.nCtx.coerceAtLeast(256))
+            val sb = StringBuilder()
+            val uiBuffer = StringBuilder()
+            var lastEmitMs = 0L
+            var completed = false
+            var failure: Throwable? = null
 
-        val callback = object : TokenCallback {
-            override fun onToken(token: String) {
-                sb.append(token)
-                onToken(token)
-            }
-
-            override fun onComplete(fullText: String) {
-                completed = true
-                if (fullText.isNotEmpty() && sb.isEmpty()) {
-                    sb.append(fullText)
+            fun flushUiBuffer(force: Boolean = false) {
+                val nowMs = android.os.SystemClock.uptimeMillis()
+                if (uiBuffer.isNotEmpty() && (force || uiBuffer.length >= 16 || nowMs - lastEmitMs >= 80L)) {
+                    val chunk = uiBuffer.toString()
+                    uiBuffer.clear()
+                    lastEmitMs = nowMs
+                    onToken(chunk)
                 }
             }
 
-            override fun onError(error: Throwable) {
-                completed = true
-                failure = error
+            val callback = object : TokenCallback {
+                override fun onToken(token: String) {
+                    sb.append(token)
+                    uiBuffer.append(token)
+                    flushUiBuffer(force = false)
+                }
+
+                override fun onComplete(fullText: String) {
+                    completed = true
+                    if (fullText.isNotEmpty() && sb.isEmpty()) {
+                        sb.append(fullText)
+                        uiBuffer.append(fullText)
+                    }
+                    flushUiBuffer(force = true)
+                }
+
+                override fun onError(error: Throwable) {
+                    completed = true
+                    flushUiBuffer(force = true)
+                    failure = error
+                }
             }
-        }
 
-        try {
-            LlamaNativeBridge.nativeGenerateVision(
-                handle = handle,
-                prompt = prompt,
-                imageBytes = imageBytes,
-                imageWidth = imageWidth,
-                imageHeight = imageHeight,
-                maxTokens = settings.maxTokens,
-                temperature = settings.temperature,
-                topK = settings.topK,
-                callback = callback
-            )
-        } catch (t: Throwable) {
-            failure = t
-        }
+            try {
+                LlamaNativeBridge.nativeGenerateVision(
+                    handle = handle,
+                    prompt = prompt,
+                    imageBytes = imageBytes,
+                    imageWidth = imageWidth,
+                    imageHeight = imageHeight,
+                    maxTokens = safeMaxTokens,
+                    temperature = settings.temperature,
+                    topK = settings.topK,
+                    callback = callback
+                )
+            } catch (t: Throwable) {
+                failure = t
+            } finally {
+                flushUiBuffer(force = true)
+            }
 
-        if (failure != null && sb.isEmpty()) {
-            throw failure ?: Throwable("Gagal menjalankan Vision model.")
-        }
+            if (failure != null && sb.isEmpty()) {
+                throw failure ?: Throwable("Gagal menjalankan Vision model.")
+            }
 
-        sb.toString()
+            sb.toString()
+        }
     }
 
     private fun buildAgentSystemPrompt(
         settings: GenerationSettings,
+        toolMode: String = DeviceCapabilityDetector.MODE_FULL,
         planMemory: String? = null,
-        memoryContext: String? = null
+        memoryContext: String? = null,
+        maxSystemChars: Int? = null
     ): String {
-        val rawAgentPrompt = settings.agentSystemPrompt.ifBlank {
-            GenerationSettingsDefaults.DEFAULT_AGENT_SYSTEM_PROMPT
-        }
-        val ensuredPrompt = SettingsRepository.ensureAgentPromptFormat(rawAgentPrompt)
-        val agentPrompt = if (settings.isDynamicPlanningEnabled) {
-            ensuredPrompt
-        } else {
-            ensuredPrompt.replace(
-                Regex("""=== DYNAMIC REACT PLANNING ===[\s\S]*?(?=\n\n=== AGENT MEMORY ===|\n\nSkills tersedia:|$)""", RegexOption.IGNORE_CASE),
-                ""
-            ).trim()
-        }
-        return buildString {
-            append(settings.systemPrompt)
-            if (agentPrompt.isNotBlank()) {
-                append("\n\n")
-                append(agentPrompt)
-            }
-            if (!agentPrompt.contains("uiautomator dump", ignoreCase = true)) {
-                append("\n\nPerintah Tambahan:\n- uiautomator dump /sdcard/window_dump.xml\n- cat /sdcard/window_dump.xml")
-            }
-            if (!agentPrompt.contains("SEBELUM mengetuk tombol", ignoreCase = true)) {
-                append("\n\nPENTING (SCREEN READER):\nSEBELUM mengetuk tombol, SELALU jalankan `uiautomator dump` dan `cat` untuk melihat layar. Cari teks atau content-desc yang sesuai target. Ambil koordinat dari atribut bounds, hitung titik tengahnya, lalu `input tap`.")
-            }
-            if (!agentPrompt.contains("PENULISAN FILE", ignoreCase = true)) {
-                append("\n\nPENTING (GODOT GAME DEVELOPMENT & PENULISAN FILE):\nJika pengguna meminta dibuatkan game Godot:\n- Buat 3 file: `project.godot`, `main.tscn`, dan `main.gd` di folder game `/sdcard/nama_game/`.\n- Gunakan format `.tscn` Godot 4.x yang valid (ext_resource, sub_resource, node seperti Node3D, MeshInstance3D, Camera3D, CharacterBody3D, Sprite2D, dll).\n- Tulis GDScript dengan sintaks Godot 4 (extends Node, func _ready(), func _process(delta), logika gerakan, tabrakan, dan skor).\n- Untuk menulis file kode atau skrip panjang, utamakan direktif `[WRITE_FILE] /path/file` dengan isi lengkap di baris bawahnya.")
-            }
-            if (!agentPrompt.contains("Termux", ignoreCase = true)) {
-                append("\n\nAKSES TERMUX & ALAT LINUX:\nKamu memiliki akses ke Termux. Kamu bisa menggunakan perintah Python, Node.js, GCC, Git, FFmpeg, dan alat Linux lainnya. Gunakan perintah [SHELL] untuk menjalankannya.")
-            }
-            if (!agentPrompt.contains("music_generator", ignoreCase = true)) {
-                append("\n\n12. music_generator:\n<tool_call name=\"music_generator\">{\"sections\": [{\"name\": \"intro\", \"pianoNotes\": [[261.63, 1000], [329.63, 1000]], \"bassNotes\": [], \"rhythm\": \"none\", \"bpm\": 120, \"durationMs\": 5000}], \"output_name\": \"lagu.mp3\", \"format\": \"mp3\"}</tool_call>\n-> Untuk membuat lagu dengan struktur (intro, verse, chorus, outro). AI bisa memanggil ini dengan 4 section berbeda atau memanggil tool berkali-kali.\n13. play_audio:\n<tool_call name=\"play_audio\">{\"file_path\": \"/sdcard/Download/lagu.mp3\"}</tool_call>\n-> Untuk memutar file musik yang sudah dibuat.\n\nINSTRUKSI COMPOSER MODE (MUSIC GENERATOR):\nJika user meminta lagu dengan drama/variasi, buat 4 section: intro (piano saja), verse (piano + bass), chorus (piano + bass + drum), outro (piano saja). Panggil tool `<tool_call name=\"music_generator\">` dengan parameter sections yang berisi 4 section tersebut.")
-            }
-            if (!agentPrompt.contains("EKSTRAK FILE ZIP", ignoreCase = true)) {
-                append("\n\nEKSTRAK FILE ZIP:\nJika pengguna mengunggah file .zip dan meminta untuk mengekstraknya, gunakan [TOOL] extract_zip.")
-            }
-            if (!agentPrompt.contains("Skills tersedia:", ignoreCase = true)) {
-                append("\n\nSkills tersedia: [${AgentSkillRepository.formatSkillsSummary()}]. Gunakan [TOOL] load_skill <nama> untuk memuat skill saat dibutuhkan.")
-            }
-            if (!memoryContext.isNullOrBlank()) {
-                append("\n\n")
-                append(memoryContext)
-            }
-            if (!planMemory.isNullOrBlank()) {
-                append("\n\n")
-                append(planMemory)
-            }
-        }
+        return SettingsRepository.buildAgentSystemPrompt(
+            settings = settings,
+            toolMode = toolMode,
+            planMemory = planMemory,
+            memoryContext = memoryContext,
+            maxSystemChars = maxSystemChars
+        )
     }
 
     private fun compactAgentMessages(
@@ -2335,14 +2742,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         rootAgentEnabled: Boolean = false,
         executionMode: String = "CUSTOM",
         planMemory: String? = null,
-        memoryContext: String? = null
+        memoryContext: String? = null,
+        maxSystemChars: Int? = null,
+        toolMode: String = DeviceCapabilityDetector.MODE_FULL
     ): String {
         val sb = StringBuilder()
         sb.append("<|im_start|>system\n")
         if (rootAgentEnabled) {
-            sb.append(buildAgentSystemPrompt(settings, planMemory, memoryContext))
+            sb.append(buildAgentSystemPrompt(settings, toolMode, planMemory, memoryContext, maxSystemChars))
         } else {
             sb.append(settings.systemPrompt)
+            if (OfflineWebRepository.isEnabled()) {
+                sb.append("\n\n")
+                sb.append(SettingsRepository.SEARCH_TOOL_SECTION)
+            }
             if (!memoryContext.isNullOrBlank()) {
                 sb.append("\n\n")
                 sb.append(memoryContext)
@@ -2379,6 +2792,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 "assistant" -> {
                     sb.append("<|im_start|>assistant\n")
+                    sb.append(msg.content)
+                    sb.append("<|im_end|>\n")
+                }
+                "tool" -> {
+                    sb.append("<|im_start|>tool\n")
+                    if (!msg.toolCallId.isNullOrBlank()) {
+                        sb.append("[tool_call_id=${msg.toolCallId}]\n")
+                    }
                     sb.append(msg.content)
                     sb.append("<|im_end|>\n")
                 }
@@ -2854,7 +3275,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val extractOutput = withContext(Dispatchers.IO) {
                 RootShellExecutor.extractZip(zipPath, targetFolder)
             }
-            val replyTime = System.currentTimeMillis()
+            val replyTime = maxOf(System.currentTimeMillis(), userMsg.id + 1L)
             val assistantText = if (extractOutput.startsWith("Error:", ignoreCase = true)) {
                 "❌ Gagal mengekstrak ZIP:\n$extractOutput"
             } else {
@@ -2932,7 +3353,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private data class AgentToolCall(
         val toolName: String,
-        val args: String
+        val args: String,
+        val callId: String? = null
     )
 
     private data class ParsedOpenInterpreterOutput(
@@ -2991,9 +3413,88 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return if (matches.isEmpty()) null else matches.sum()
     }
 
-    private fun parseOpenInterpreterResponse(aiText: String): ParsedOpenInterpreterOutput {
+    private fun parseThinkingBlocks(aiText: String): String? {
         val normalized = aiText.replace("\r\n", "\n")
-        val toolRegex = Regex("""\[TOOL\]\s*(\w+)\s*([\s\S]*?)(?=\n\[TOOL\]|\n\[DONE\]|\n\[ASK_USER\]|\n\[PLAN\]|\n\[PLAN_END\]|\n\[EXTEND|$)""")
+        val closedMatches = Regex("""\[THINK\]\s*([\s\S]*?)\[/THINK\]""", RegexOption.IGNORE_CASE)
+            .findAll(normalized)
+            .map { it.groupValues[1].trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        if (closedMatches.isNotEmpty()) {
+            return closedMatches.joinToString("\n\n")
+        }
+        val unclosedMatch = Regex(
+            """\[THINK\]\s*([\s\S]*?)(?=\n\[TOOL\]|\n\[DONE\]|\n\[ASK_USER\]|\n\[PLAN\]|$)""",
+            RegexOption.IGNORE_CASE
+        ).find(normalized)
+        return unclosedMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun stripThinkingBlocks(aiText: String): String {
+        val normalized = aiText.replace("\r\n", "\n")
+        val withoutClosed = Regex("""\[THINK\][\s\S]*?\[/THINK\]""", RegexOption.IGNORE_CASE)
+            .replace(normalized, "")
+        val withoutUnclosed = Regex(
+            """\[THINK\][\s\S]*?(?=\n\[TOOL\]|\n\[DONE\]|\n\[ASK_USER\]|\n\[PLAN\]|$)""",
+            RegexOption.IGNORE_CASE
+        ).replace(withoutClosed, "")
+        return withoutUnclosed
+            .replace("[/THINK]", "", ignoreCase = true)
+            .trim()
+    }
+
+    private fun hasMusicToolCall(aiText: String): Boolean {
+        return Regex(
+            """<tool_call\b[^>]*name\s*=\s*["'](music_generator|play_audio)["']""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(aiText) || Regex(
+            """<tool_call>\s*\{\s*"name"\s*:\s*"(music_generator|play_audio)\"""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(aiText)
+    }
+
+    private fun parseOpenInterpreterResponse(
+        aiText: String,
+        format: String = SettingsRepository.TOOL_FORMAT_TOOL
+    ): ParsedOpenInterpreterOutput {
+        val normalized = aiText.replace("\r\n", "\n")
+        val normalizedFormat = SettingsRepository.normalizeToolCallFormat(format)
+
+        val toolMatches = when (normalizedFormat) {
+            SettingsRepository.TOOL_FORMAT_JSON -> parseJsonToolCalls(normalized)
+            SettingsRepository.TOOL_FORMAT_XML -> parseXmlToolCalls(normalized)
+            SettingsRepository.TOOL_FORMAT_AUTO -> {
+                val bracket = parseBracketToolCalls(normalized)
+                if (bracket.isNotEmpty()) {
+                    bracket
+                } else {
+                    val json = parseJsonToolCalls(normalized)
+                    if (json.isNotEmpty()) {
+                        json
+                    } else {
+                        parseXmlToolCalls(normalized)
+                    }
+                }
+            }
+            else -> parseBracketToolCalls(normalized)
+        }
+
+        val hasDone = Regex("""^\s*\[DONE\]\s*$""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+            .containsMatchIn(normalized) || normalized.contains("[DONE]", ignoreCase = true)
+
+        val askUserMatch = Regex("""\[ASK_USER\]\s*([\s\S]*?)(?=\n\[TOOL\]|\n\[DONE\]|\n\[THINK\]|\n<tool_call|$)""", RegexOption.IGNORE_CASE)
+            .find(normalized)
+        val askUserQuestion = askUserMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+        return ParsedOpenInterpreterOutput(
+            tools = toolMatches,
+            hasDone = hasDone,
+            askUserQuestion = askUserQuestion
+        )
+    }
+
+    private fun parseBracketToolCalls(normalized: String): List<AgentToolCall> {
+        val toolRegex = Regex("""\[TOOL\]\s*(\w+)\s*([\s\S]*?)(?=\n\[TOOL\]|\n\[DONE\]|\n\[ASK_USER\]|\n\[PLAN\]|\n\[PLAN_END\]|\n\[EXTEND|\n\[THINK\]|\n\[/THINK\]|$)""")
         val toolMatches = toolRegex.findAll(normalized)
             .map { match ->
                 AgentToolCall(
@@ -3017,33 +3518,275 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 toolMatches.add(AgentToolCall("run_shell", s))
             }
         }
+        return toolMatches
+    }
 
-        val hasDone = Regex("""^\s*\[DONE\]\s*$""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
-            .containsMatchIn(normalized) || normalized.contains("[DONE]", ignoreCase = true)
+    private fun extractJsonObjectString(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            val ok = runCatching { JSONObject(trimmed) }.isSuccess
+            if (ok) return trimmed
+        }
+        val fencedRegex = Regex("""```(?:json)?\s*(\{[\s\S]*?\})\s*```""", RegexOption.IGNORE_CASE)
+        fencedRegex.findAll(text).forEach { match ->
+            val candidate = match.groupValues[1].trim()
+            if (candidate.contains("tool_calls") && runCatching { JSONObject(candidate) }.isSuccess) {
+                return candidate
+            }
+        }
+        val start = text.indexOf("{")
+        val end = text.lastIndexOf("}")
+        if (start >= 0 && end > start) {
+            val candidate = text.substring(start, end + 1).trim()
+            if (candidate.contains("tool_calls") && runCatching { JSONObject(candidate) }.isSuccess) {
+                return candidate
+            }
+        }
+        return null
+    }
 
-        val askUserMatch = Regex("""\[ASK_USER\]\s*([\s\S]*?)(?=\n\[TOOL\]|\n\[DONE\]|$)""", RegexOption.IGNORE_CASE)
-            .find(normalized)
-        val askUserQuestion = askUserMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+    private fun parseJsonToolCalls(normalized: String): List<AgentToolCall> {
+        val jsonStr = extractJsonObjectString(normalized) ?: return emptyList()
+        val root = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return emptyList()
+        val callsArray = root.optJSONArray("tool_calls")
+            ?: root.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optJSONArray("tool_calls")
+            ?: return emptyList()
 
-        return ParsedOpenInterpreterOutput(
-            tools = toolMatches,
-            hasDone = hasDone,
-            askUserQuestion = askUserQuestion
-        )
+        val result = mutableListOf<AgentToolCall>()
+        for (i in 0 until callsArray.length()) {
+            val item = callsArray.optJSONObject(i) ?: continue
+            val callId = item.optString("id", "").trim().ifBlank { "call-${i + 1}" }
+            val fnObj = item.optJSONObject("function") ?: item
+            val fnName = fnObj.optString("name", "").trim()
+            if (fnName.isEmpty()) continue
+            val argsText = extractStructuredArgs(fnName, fnObj)
+            result.add(AgentToolCall(toolName = fnName, args = argsText, callId = callId))
+        }
+        return result
+    }
+
+    private fun parseXmlToolCalls(normalized: String): List<AgentToolCall> {
+        val result = mutableListOf<AgentToolCall>()
+
+        // Format 1: <tool_call>{"name": "...", "arguments": {...}}</tool_call>
+        val bodyXmlRegex = Regex("""<tool_call>\s*([\s\S]*?)\s*</tool_call>""", RegexOption.IGNORE_CASE)
+        bodyXmlRegex.findAll(normalized).forEach { match ->
+            val rawBody = match.groupValues[1]
+                .trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val obj = runCatching { JSONObject(rawBody) }.getOrNull() ?: return@forEach
+            val fnObj = obj.optJSONObject("function") ?: obj
+            val fnName = fnObj.optString("name", "").trim()
+            if (fnName.isEmpty()) return@forEach
+            val lowerName = fnName.lowercase()
+            if (lowerName == "music_generator" || lowerName == "play_audio") return@forEach
+            val argsText = extractStructuredArgs(fnName, fnObj)
+            result.add(AgentToolCall(toolName = fnName, args = argsText))
+        }
+
+        // Format 2: <tool_call name="tool_name">{...}</tool_call>
+        if (result.isEmpty()) {
+            val attrXmlRegex = Regex(
+                """<tool_call\s+name=["']([^"']+)["']\s*>([\s\S]*?)</tool_call>""",
+                RegexOption.IGNORE_CASE
+            )
+            attrXmlRegex.findAll(normalized).forEach { match ->
+                val fnName = match.groupValues[1].trim()
+                val lowerName = fnName.lowercase()
+                if (fnName.isEmpty() || lowerName == "music_generator" || lowerName == "play_audio") return@forEach
+                val rawBody = match.groupValues[2]
+                    .trim()
+                    .removePrefix("```json")
+                    .removePrefix("```")
+                    .removeSuffix("```")
+                    .trim()
+                val obj = runCatching { JSONObject(rawBody) }.getOrNull()
+                val argsText = if (obj != null) {
+                    formatJsonObjectArgsForTool(fnName, obj)
+                } else {
+                    rawBody
+                }
+                result.add(AgentToolCall(toolName = fnName, args = argsText))
+            }
+        }
+        return result
+    }
+
+    private fun extractStructuredArgs(toolName: String, fnObj: JSONObject): String {
+        val argsObj = fnObj.optJSONObject("arguments") ?: fnObj.optJSONObject("args")
+        if (argsObj != null) {
+            return formatJsonObjectArgsForTool(toolName, argsObj)
+        }
+        val rawStr = when {
+            fnObj.has("arguments") && !fnObj.isNull("arguments") -> fnObj.optString("arguments", "")
+            fnObj.has("args") && !fnObj.isNull("args") -> fnObj.optString("args", "")
+            else -> ""
+        }.trim()
+        if (rawStr.startsWith("{")) {
+            val parsedNested = runCatching { JSONObject(rawStr) }.getOrNull()
+            if (parsedNested != null) {
+                return formatJsonObjectArgsForTool(toolName, parsedNested)
+            }
+        }
+        return rawStr
+    }
+
+    private fun formatJsonObjectArgsForTool(toolName: String, argsObj: JSONObject): String {
+        val lower = toolName.lowercase()
+        return when (lower) {
+            "write_file" -> {
+                val path = argsObj.optString("path", argsObj.optString("file_path", ""))
+                val content = argsObj.optString("content", argsObj.optString("text", ""))
+                if (path.isNotBlank()) "$path\n---\n$content" else content
+            }
+            "zip_create" -> {
+                val src = argsObj.optString("source", argsObj.optString("source_path", argsObj.optString("src", "")))
+                val dest = argsObj.optString("zip_path", argsObj.optString("dest", argsObj.optString("destination", "")))
+                listOf(src, dest).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            "zip_extract", "extract_zip" -> {
+                val zip = argsObj.optString("zip_path", argsObj.optString("zipPath", argsObj.optString("source", "")))
+                val dest = argsObj.optString("dest_folder", argsObj.optString("destFolder", argsObj.optString("dest", "")))
+                listOf(zip, dest).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            "move_file", "copy_file" -> {
+                val src = argsObj.optString("src", argsObj.optString("source", ""))
+                val dest = argsObj.optString("dest", argsObj.optString("destination", ""))
+                listOf(src, dest).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            "remember" -> {
+                val key = argsObj.optString("key", "")
+                val value = argsObj.optString("value", "")
+                if (key.isNotBlank()) "$key\n---\n$value" else value
+            }
+            "notify" -> {
+                val title = argsObj.optString("title", "")
+                val message = argsObj.optString("message", "")
+                listOf(title, message).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            "glob" -> {
+                val dir = argsObj.optString("dir", argsObj.optString("path", ""))
+                val pattern = argsObj.optString("pattern", "")
+                if (dir.isNotBlank() && pattern.isNotBlank()) "$dir\n---\n$pattern" else pattern.ifBlank { dir }
+            }
+            "grep" -> {
+                val regex = argsObj.optString("regex", argsObj.optString("pattern", argsObj.optString("query", "")))
+                val path = argsObj.optString("path", argsObj.optString("dir", ""))
+                if (regex.isNotBlank() && path.isNotBlank()) "$regex\n---\n$path" else regex.ifBlank { path }
+            }
+            "find_files" -> {
+                val dir = argsObj.optString("dir", argsObj.optString("path", ""))
+                val pattern = argsObj.optString("pattern", "")
+                listOf(dir, pattern).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            "append_file" -> {
+                val path = argsObj.optString("path", "")
+                val content = argsObj.optString("content", "")
+                listOf(path, content).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            "http_post" -> {
+                val url = argsObj.optString("url", "")
+                val body = argsObj.optString("body", "")
+                listOf(url, body).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            "curl_download" -> {
+                val url = argsObj.optString("url", "")
+                val dest = argsObj.optString("dest", argsObj.optString("output", ""))
+                listOf(url, dest).filter { it.isNotBlank() }.joinToString(" ")
+            }
+            "send_intent" -> {
+                val action = argsObj.optString("action", "")
+                val data = argsObj.optString("data", "")
+                listOf(action, data).filter { it.isNotBlank() }.joinToString(" ")
+            }
+            else -> {
+                val keys = argsObj.keys().asSequence().toList()
+                when {
+                    keys.isEmpty() -> ""
+                    keys.size == 1 -> argsObj.optString(keys.first(), "")
+                    argsObj.has("args") -> argsObj.optString("args", "")
+                    argsObj.has("command") -> argsObj.optString("command", "")
+                    argsObj.has("cmd") -> argsObj.optString("cmd", "")
+                    argsObj.has("path") -> argsObj.optString("path", "")
+                    argsObj.has("query") -> argsObj.optString("query", "")
+                    argsObj.has("code") -> argsObj.optString("code", "")
+                    argsObj.has("message") -> argsObj.optString("message", "")
+                    argsObj.has("text") -> argsObj.optString("text", "")
+                    argsObj.has("url") -> argsObj.optString("url", "")
+                    else -> argsObj.toString()
+                }
+            }
+        }
+    }
+
+    private fun parseSearchDirective(aiText: String): String? {
+        val cleaned = stripThinkingBlocks(aiText)
+        val match = Regex("""\[Search\]\s*(.+)""", RegexOption.IGNORE_CASE).find(cleaned) ?: return null
+        val rawQuery = match.groupValues[1]
+            .lineSequence()
+            .firstOrNull()
+            .orEmpty()
+            .trim()
+            .removeSurrounding("`")
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+            .trim()
+        if (rawQuery.isBlank()) return null
+        if (rawQuery.equals("<query>", ignoreCase = true)) return null
+        return rawQuery.take(160)
+    }
+
+    private fun executeOfflineSearchTool(query: String): Triple<String, String, List<WebSource>> {
+        val ctx = getApplication<Application>()
+        val hits = runCatching { OfflineWebRepository.searchHits(query, maxResults = 4, context = ctx) }
+            .getOrDefault(emptyList())
+        val formattedResult = runCatching { OfflineWebRepository.search(ctx, query, maxResults = 4) }
+            .getOrDefault("")
+        val sources = hits.mapNotNull { hit ->
+            val p = hit.page
+            if (p.title.isNotBlank() && p.displayUrl.isNotBlank()) {
+                WebSource(title = p.title, url = p.displayUrl)
+            } else {
+                null
+            }
+        }.distinctBy { it.url }.take(3)
+        val uiLog = if (hits.isNotEmpty()) {
+            val titles = hits.joinToString(", ") { it.page.title }
+            "🔍 Mencari di internet: $query\nDitemukan ${hits.size} artikel: $titles"
+        } else {
+            "🔍 Mencari di internet: $query\nDitemukan 0 artikel"
+        }
+        return Triple(formattedResult, uiLog, sources)
     }
 
     private fun stripToolDirectivesForSummary(aiText: String): String {
-        val normalized = aiText.replace("\r\n", "\n")
+        val normalized = stripThinkingBlocks(aiText)
         val withoutPlans = Regex("""\[PLAN\][\s\S]*?(?:\[PLAN_END\]|(?=\n\[TOOL\]|\n\[DONE\]|\n\[ASK_USER\]|$))""", RegexOption.IGNORE_CASE)
             .replace(normalized, "")
         val withoutExtends = Regex("""\[EXTEND\s*\+?\s*\d+\]""", RegexOption.IGNORE_CASE)
             .replace(withoutPlans, "")
-        val withoutTools = Regex("""\[TOOL\]\s*\w+\s*[\s\S]*?(?=\n\[TOOL\]|\n\[DONE\]|\n\[ASK_USER\]|$)""")
+        val withoutSearch = Regex("""^\[Search\]\s*.+$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
             .replace(withoutExtends, "")
-        return withoutTools
+        val withoutTools = Regex("""\[TOOL\]\s*\w+\s*[\s\S]*?(?=\n\[TOOL\]|\n\[DONE\]|\n\[ASK_USER\]|$)""")
+            .replace(withoutSearch, "")
+        val withoutXmlTools = Regex("""<tool_call\b[^>]*>[\s\S]*?</tool_call>""", RegexOption.IGNORE_CASE)
+            .replace(withoutTools, "")
+        val trimmedSummary = withoutXmlTools
             .replace("[DONE]", "", ignoreCase = true)
             .replace("[ASK_USER]", "", ignoreCase = true)
             .trim()
+        val pureJsonToolCall = extractJsonObjectString(trimmedSummary)
+        return if (pureJsonToolCall != null && trimmedSummary.replace(pureJsonToolCall, "").replace("```json", "").replace("```", "").trim().isEmpty()) {
+            ""
+        } else {
+            trimmedSummary
+        }
     }
 
     private data class AgentFileWrite(

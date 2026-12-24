@@ -77,3 +77,16 @@ val DarkUserBubbleText = Color(0xFFFFFFFF)
 val DarkAiBubble = Color(0xFF202C33)
 val DarkAiBubbleText = Color(0xFFE2E2E6)
 val DarkTopBar = Color(0xFF1A1C1E)
+
+// Agent Thinking & Command Semantic Colors
+val AgentThinkingContainer = Color(0xFF252A34)
+val AgentThinkingBorder = Color(0xFF6B7280)
+val AgentThinkingHeader = Color(0xFFD1D5DB)
+val AgentThinkingText = Color(0xFFE5E7EB)
+
+val AgentCommandContainer = Color(0xFF132F4C)
+val AgentCommandBorder = Color(0xFF7DD3FC)
+val AgentCommandHeader = Color(0xFFBAE6FD)
+val AgentCommandArgsText = Color(0xFF7DD3FC)
+val AgentCommandOutputContainer = Color(0x9908192B)
+val AgentCommandOutputText = Color(0xFFE0F2FE)

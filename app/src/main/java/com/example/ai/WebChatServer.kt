@@ -221,7 +221,7 @@ class WebChatServer(
             )
 
             if (ModelHandleHolder.handle == 0L) {
-                val notice = "Maaf, model GGUF belum dimuat di HP host Glosgano AI."
+                val notice = "Maaf, model GGUF belum dimuat di HP host Xelosgano AI."
                 SharedChatRepository.addMessage(
                     SharedMessage(
                         sender = "AI",

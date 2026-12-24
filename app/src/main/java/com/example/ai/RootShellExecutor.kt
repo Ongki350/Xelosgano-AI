@@ -2,43 +2,51 @@ package com.example.ai
 
 import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 object RootShellExecutor {
     private const val TAG = "RootShellExecutor"
     private const val TIMEOUT_SECONDS = 1200L
+    @Volatile
     private var termuxInstalledCached: Boolean? = null
+    @Volatile
+    private var suBlockedByOs: Boolean = false
+    @Volatile
+    private var rootAvailableCached: Boolean? = null
+
+    fun isRootAvailable(): Boolean {
+        rootAvailableCached?.let { return it }
+        return checkRoot()
+    }
 
     fun checkRoot(): Boolean {
+        if (suBlockedByOs) {
+            rootAvailableCached = false
+            return false
+        }
         return try {
             val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
             val exited = process.waitFor(2, TimeUnit.SECONDS)
-            if (exited && process.exitValue() == 0) {
+            val hasRoot = if (exited && process.exitValue() == 0) {
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 output.contains("uid=0")
             } else {
                 process.destroyForcibly()
-                checkSuBinaryExists()
+                false
             }
+            rootAvailableCached = hasRoot
+            hasRoot
+        } catch (e: IOException) {
+            Log.w(TAG, "Root (su) tidak tersedia: ${e.message}")
+            suBlockedByOs = true
+            rootAvailableCached = false
+            false
         } catch (e: Throwable) {
-            Log.w(TAG, "checkRoot failed via su: ${e.message}")
-            checkSuBinaryExists()
+            Log.w(TAG, "checkRoot gagal via su: ${e.message}")
+            rootAvailableCached = false
+            false
         }
-    }
-
-    private fun checkSuBinaryExists(): Boolean {
-        val paths = arrayOf(
-            "/system/app/Superuser.apk",
-            "/sbin/su",
-            "/system/bin/su",
-            "/system/xbin/su",
-            "/data/local/xbin/su",
-            "/data/local/bin/su",
-            "/system/sd/xbin/su",
-            "/system/bin/failsafe/su",
-            "/data/local/su"
-        )
-        return paths.any { File(it).exists() }
     }
 
     fun isTermuxInstalled(): Boolean {
@@ -47,6 +55,10 @@ object RootShellExecutor {
         if (bashFile.exists()) {
             termuxInstalledCached = true
             return true
+        }
+        if (suBlockedByOs || !isRootAvailable()) {
+            termuxInstalledCached = false
+            return false
         }
         val isInstalled = try {
             val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "test -x /data/data/com.termux/files/usr/bin/bash && echo 1"))
@@ -68,6 +80,9 @@ object RootShellExecutor {
     fun execute(command: String, timeoutOverride: Long = TIMEOUT_SECONDS): String {
         val trimmed = command.trim()
         if (trimmed.isEmpty()) return "Perintah kosong."
+        if (suBlockedByOs) {
+            return "Error: Akses root (su) tidak tersedia di perangkat ini."
+        }
 
         var process: Process? = null
         return try {
@@ -97,6 +112,12 @@ object RootShellExecutor {
                 exitCode == 0 -> "Perintah berhasil dieksekusi tanpa output."
                 else -> "Perintah selesai dengan kode keluar: $exitCode."
             }
+        } catch (e: IOException) {
+            Log.w(TAG, "Perintah su tidak dapat dijalankan: ${e.message}")
+            suBlockedByOs = true
+            rootAvailableCached = false
+            process?.destroyForcibly()
+            "Error: Akses root (su) tidak tersedia di perangkat ini."
         } catch (t: Throwable) {
             Log.e(TAG, "Eksekusi shell error: ${t.message}", t)
             process?.destroyForcibly()
@@ -126,6 +147,9 @@ object RootShellExecutor {
         val cleanedCommands = commands.map { it.trimEnd() }.filter { it.isNotBlank() }
         if (cleanedCommands.isEmpty()) {
             return ShellExecResult("Perintah kosong.", 0)
+        }
+        if (suBlockedByOs) {
+            return ShellExecResult("Error: Akses root (su) tidak tersedia di perangkat ini.", 1)
         }
 
         val endMarker = "___END___"
@@ -200,7 +224,7 @@ object RootShellExecutor {
                         val heredocMarker = if (cmd.lines().none { it.trim() == "EOF" }) {
                             "EOF"
                         } else {
-                            "GLOSGANO_EOF_${System.nanoTime()}_$idx"
+                            "XELOSGANO_EOF_${System.nanoTime()}_$idx"
                         }
                         writer.write("cat << '$heredocMarker' | $bashCommand\n")
                         writer.write(cmd)
@@ -211,8 +235,8 @@ object RootShellExecutor {
                         writer.write("\n")
                     }
                 }
-                writer.write("__glosgano_rc=$?\n")
-                writer.write("echo \"${exitMarkerPrefix}\$__glosgano_rc\"\n")
+                writer.write("__xelosgano_rc=$?\n")
+                writer.write("echo \"${exitMarkerPrefix}\$__xelosgano_rc\"\n")
                 writer.write("echo \"$endMarker\"\n")
                 writer.flush()
 
@@ -255,6 +279,12 @@ object RootShellExecutor {
                 effectiveExitCode == 0 -> ShellExecResult("Perintah berhasil dieksekusi tanpa output.", 0)
                 else -> ShellExecResult("Error: Perintah batch selesai dengan kode keluar: $effectiveExitCode.", effectiveExitCode)
             }
+        } catch (e: IOException) {
+            Log.w(TAG, "Perintah batch su tidak dapat dijalankan: ${e.message}")
+            suBlockedByOs = true
+            rootAvailableCached = false
+            process?.destroyForcibly()
+            ShellExecResult("Error: Akses root (su) tidak tersedia di perangkat ini.", 1)
         } catch (t: Throwable) {
             Log.e(TAG, "Eksekusi batch shell error: ${t.message}", t)
             process?.destroyForcibly()
@@ -269,7 +299,7 @@ object RootShellExecutor {
 
     @JvmOverloads
     fun executePythonCode(code: String, workingDir: String = "/sdcard"): String {
-        val tempScriptPath = "/sdcard/glosgano_tmp_script.py"
+        val tempScriptPath = "/sdcard/xelosgano_tmp_script.py"
         if (code.isBlank()) return "Error: Kode Python kosong."
         val writeOut = writeFile(tempScriptPath, code)
         if (writeOut.startsWith("Error:", ignoreCase = true)) {
@@ -292,7 +322,7 @@ object RootShellExecutor {
 
     @JvmOverloads
     fun executeShellScript(script: String, workingDir: String = "/sdcard"): String {
-        val tempScriptPath = "/sdcard/glosgano_tmp_script.sh"
+        val tempScriptPath = "/sdcard/xelosgano_tmp_script.sh"
         if (script.isBlank()) return "Error: Skrip shell kosong."
         val writeOut = writeFile(tempScriptPath, script)
         if (writeOut.startsWith("Error:", ignoreCase = true)) {

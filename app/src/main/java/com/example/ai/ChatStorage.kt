@@ -107,6 +107,24 @@ object ChatStorage {
                     }
 
                     val fromCache = msgObj.optBoolean("fromCache", false)
+                    val thinkingText = if (msgObj.has("thinkingText") && !msgObj.isNull("thinkingText")) {
+                        msgObj.optString("thinkingText").takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                    val toolExecutionsList = mutableListOf<ToolExecution>()
+                    val toolExecutionsArray = msgObj.optJSONArray("toolExecutions")
+                    if (toolExecutionsArray != null) {
+                        for (teIdx in 0 until toolExecutionsArray.length()) {
+                            val teObj = toolExecutionsArray.optJSONObject(teIdx) ?: continue
+                            val tool = teObj.optString("tool", "").trim()
+                            val args = teObj.optString("args", "")
+                            val output = teObj.optString("output", "")
+                            if (tool.isNotEmpty()) {
+                                toolExecutionsList.add(ToolExecution(tool = tool, args = args, output = output))
+                            }
+                        }
+                    }
 
                     messages.add(
                         ChatMessage(
@@ -119,7 +137,9 @@ object ChatStorage {
                             sources = sourcesList,
                             shellOutput = shellOutput,
                             webSources = if (webSourcesList.isNotEmpty()) webSourcesList else null,
-                            fromCache = fromCache
+                            fromCache = fromCache,
+                            thinkingText = thinkingText,
+                            toolExecutions = if (toolExecutionsList.isNotEmpty()) toolExecutionsList else null
                         )
                     )
                 }
@@ -204,6 +224,21 @@ object ChatStorage {
                         }
                         if (msg.fromCache) {
                             put("fromCache", true)
+                        }
+                        if (!msg.thinkingText.isNullOrBlank()) {
+                            put("thinkingText", msg.thinkingText)
+                        }
+                        if (!msg.toolExecutions.isNullOrEmpty()) {
+                            val teArr = JSONArray()
+                            for (te in msg.toolExecutions) {
+                                val teObj = JSONObject().apply {
+                                    put("tool", te.tool)
+                                    put("args", te.args)
+                                    put("output", te.output)
+                                }
+                                teArr.put(teObj)
+                            }
+                            put("toolExecutions", teArr)
                         }
                     }
                     messagesArray.put(msgObj)

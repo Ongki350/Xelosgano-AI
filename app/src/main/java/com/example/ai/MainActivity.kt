@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -81,6 +82,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -91,6 +93,7 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.activity.compose.BackHandler
@@ -179,8 +182,22 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.ai.ui.theme.AgentCommandArgsText
+import com.example.ai.ui.theme.AgentCommandBorder
+import com.example.ai.ui.theme.AgentCommandContainer
+import com.example.ai.ui.theme.AgentCommandHeader
+import com.example.ai.ui.theme.AgentCommandOutputContainer
+import com.example.ai.ui.theme.AgentCommandOutputText
+import com.example.ai.ui.theme.AgentThinkingBorder
+import com.example.ai.ui.theme.AgentThinkingContainer
+import com.example.ai.ui.theme.AgentThinkingHeader
+import com.example.ai.ui.theme.AgentThinkingText
 import com.example.ai.ui.theme.AppTheme
 import com.example.ai.ui.theme.DarkColorScheme
+import com.example.ai.games.GodotBridgeScreen
+import com.example.ai.minecraft.MinecraftBridgeScreen
+import com.example.ai.minecraft090.Minecraft090Screen
+import com.example.ai.ui.ZipFolderScreen
 import com.example.ai.ui.theme.LightColorScheme
 
 internal val OfflineAiColorScheme = DarkColorScheme
@@ -193,6 +210,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         BackgroundManager.ensureInitialized(this)
+        OfflineWebRepository.init(this)
 
         val newChat = intent?.getBooleanExtra("new_chat", false) ?: false
         val openChat = intent?.getBooleanExtra("open_chat", false) ?: false
@@ -201,7 +219,7 @@ class MainActivity : ComponentActivity() {
         initialRouteState = when {
             newChat -> "chat_detail/new"
             openChat && !targetSessionId.isNullOrBlank() -> "chat_detail/$targetSessionId"
-            else -> "home_launcher"
+            else -> "chat_list"
         }
 
         setContent {
@@ -247,14 +265,14 @@ class MainActivity : ComponentActivity() {
         initialRouteState = when {
             newChat -> "chat_detail/new"
             openChat && !targetSessionId.isNullOrBlank() -> "chat_detail/$targetSessionId"
-            else -> "home_launcher"
+            else -> "chat_list"
         }
     }
 }
 
 @Composable
 fun OfflineAiApp(
-    initialRoute: String = "home_launcher",
+    initialRoute: String = "chat_list",
     onThemeChanged: (Int) -> Unit = {},
     llamaViewModel: LlamaViewModel = viewModel(),
     chatViewModel: ChatViewModel = viewModel()
@@ -311,42 +329,6 @@ fun OfflineAiApp(
         navController = navController,
         startDestination = initialRoute
     ) {
-        composable("home_launcher") {
-            LaunchedEffect(Unit) {
-                chatViewModel.loadSessions()
-            }
-
-            HomeScreen(
-                listState = listState,
-                llamaState = llamaState,
-                onOpenAiAssistant = {
-                    navController.navigate("chat_list")
-                },
-                onOpenRootShell = {
-                    val newId = chatViewModel.createNewSession()
-                    chatViewModel.openSession(newId)
-                    chatViewModel.toggleRootAgent()
-                    navController.navigate("chat_detail/$newId")
-                },
-                onOpenSettings = {
-                    currentSettings = SettingsRepository.load(context)
-                    showAdvancedSettingsDialog = true
-                },
-                onOpenWebSearch = {
-                    val newId = chatViewModel.createNewSession()
-                    chatViewModel.openSession(newId)
-                    chatViewModel.toggleWebSearch()
-                    navController.navigate("chat_detail/$newId")
-                },
-                onQuerySubmitted = { query ->
-                    val newId = chatViewModel.createNewSession()
-                    chatViewModel.openSession(newId)
-                    chatViewModel.sendMessage(newId, query)
-                    navController.navigate("chat_detail/$newId")
-                }
-            )
-        }
-
         composable("chat_list") {
             BackHandler {
                 if (!navController.popBackStack()) {
@@ -362,11 +344,6 @@ fun OfflineAiApp(
             ChatListScreen(
                 listState = listState,
                 llamaState = llamaState,
-                onBackToHome = {
-                    if (!navController.popBackStack()) {
-                        navController.navigate("home_launcher")
-                    }
-                },
                 onOpenModelDialog = { showModelDialog = true },
                 onOpenAdvancedSettings = {
                     currentSettings = SettingsRepository.load(context)
@@ -380,6 +357,24 @@ fun OfflineAiApp(
                 },
                 onOpenGameStudio = {
                     navController.navigate("game_studio")
+                },
+                onOpenBlockWorld = {
+                    navController.navigate("block_world")
+                },
+                onOpenGodotBridge = {
+                    navController.navigate("godot_bridge")
+                },
+                onOpenMinecraftBridge = {
+                    navController.navigate("minecraft_bridge")
+                },
+                onOpenMinecraft090Bridge = {
+                    navController.navigate("minecraft_090_bridge")
+                },
+                onOpenOfflineWeb = {
+                    navController.navigate("offline_web")
+                },
+                onOpenZipFolderTools = {
+                    navController.navigate("zip_folder_tools")
                 },
                 onOpenAgentMemory = {
                     navController.navigate("agent_memory")
@@ -454,6 +449,24 @@ fun OfflineAiApp(
                 },
                 onDismissError = {
                     chatViewModel.clearDetailError()
+                },
+                onOpenBlockWorld = {
+                    navController.navigate("block_world")
+                },
+                onOpenGodotBridge = {
+                    navController.navigate("godot_bridge")
+                },
+                onOpenMinecraftBridge = {
+                    navController.navigate("minecraft_bridge")
+                },
+                onOpenMinecraft090Bridge = {
+                    navController.navigate("minecraft_090_bridge")
+                },
+                onOpenOfflineWeb = {
+                    navController.navigate("offline_web")
+                },
+                onOpenZipFolderTools = {
+                    navController.navigate("zip_folder_tools")
                 }
             )
         }
@@ -501,6 +514,42 @@ fun OfflineAiApp(
 
         composable("agent_memory") {
             AgentMemoryScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("block_world") {
+            BlockWorldScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("godot_bridge") {
+            GodotBridgeScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("minecraft_bridge") {
+            MinecraftBridgeScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("minecraft_090_bridge") {
+            Minecraft090Screen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("offline_web") {
+            OfflineWebScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("zip_folder_tools") {
+            ZipFolderScreen(
                 onBack = { navController.popBackStack() }
             )
         }
@@ -608,6 +657,8 @@ fun OfflineAiApp(
             onSettingsChange = { updated ->
                 currentSettings = updated
                 SettingsRepository.save(context, updated)
+                SettingsRepository.saveAgentPrompt(context, updated.agentSystemPrompt)
+                SettingsRepository.saveToolCallFormat(context, updated.toolCallFormat)
                 onThemeChanged(updated.appTheme)
                 showAdvancedSettingsDialog = false
                 Toast.makeText(context, "Pengaturan lanjutan disimpan", Toast.LENGTH_SHORT).show()
@@ -653,6 +704,12 @@ fun ChatListScreen(
     onOpenSharedRoom: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenGameStudio: () -> Unit = {},
+    onOpenBlockWorld: () -> Unit = {},
+    onOpenGodotBridge: () -> Unit = {},
+    onOpenMinecraftBridge: () -> Unit = {},
+    onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenOfflineWeb: () -> Unit = {},
+    onOpenZipFolderTools: () -> Unit = {},
     onOpenAgentMemory: () -> Unit = {},
     onSetExecutionMode: (String) -> Unit = {},
     onSetProfile: (String) -> Unit = {},
@@ -660,8 +717,7 @@ fun ChatListScreen(
     onOpenSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
-    onSessionsChanged: suspend () -> Unit = {},
-    onBackToHome: () -> Unit = {}
+    onSessionsChanged: suspend () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -672,11 +728,6 @@ fun ChatListScreen(
     var sessionToDelete by remember { mutableStateOf<ChatSession?>(null) }
     var renameText by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
-    
-    // Hidden gesture: tap 5x pada judul "Offline AI"
-    var titleTapCount by remember { mutableStateOf(0) }
-    var lastTapTimestamp by remember { mutableStateOf(0L) }
-    var showHiddenLauncherSafetyDialog by remember { mutableStateOf(false) }
 
     val bgDrawableId = remember {
         val resId = context.resources.getIdentifier("img_cyber_space_bg", "drawable", context.packageName)
@@ -921,37 +972,12 @@ fun ChatListScreen(
         },
         topBar = {
             TopAppBar(
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBackToHome,
-                        modifier = Modifier.testTag("chat_list_back_home_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = LanguageManager.getString(context, "back_home"),
-                            tint = CyberNeonCyan
-                        )
-                    }
-                },
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                val now = System.currentTimeMillis()
-                                if (now - lastTapTimestamp > 2000L) {
-                                    titleTapCount = 1
-                                } else {
-                                    titleTapCount++
-                                }
-                                lastTapTimestamp = now
-                                if (titleTapCount >= 5) {
-                                    titleTapCount = 0
-                                    showHiddenLauncherSafetyDialog = true
-                                }
-                            }
                             .testTag("app_title_row")
                     ) {
                         Text(
@@ -1047,6 +1073,90 @@ fun ChatListScreen(
                                     onOpenGameStudio()
                                 },
                                 modifier = Modifier.testTag("menu_item_game_studio")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Block World (Steve)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.SportsEsports,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenBlockWorld()
+                                },
+                                modifier = Modifier.testTag("menu_item_block_world")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Xelosgano Craft (Godot Bridge)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Cable,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenGodotBridge()
+                                },
+                                modifier = Modifier.testTag("menu_item_godot_bridge")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Minecraft PE 0.6.1 Bridge") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.SportsEsports,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenMinecraftBridge()
+                                },
+                                modifier = Modifier.testTag("menu_item_minecraft_bridge")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Minecraft PE 0.9.0 Bridge") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.SportsEsports,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenMinecraft090Bridge()
+                                },
+                                modifier = Modifier.testTag("menu_item_minecraft_090_bridge")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Web Offline (Wiki Lokal)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.MenuBook,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenOfflineWeb()
+                                },
+                                modifier = Modifier.testTag("menu_item_offline_web")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ZIP & Folder Tools") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Archive,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenZipFolderTools()
+                                },
+                                modifier = Modifier.testTag("menu_item_zip_folder_tools")
                             )
                             DropdownMenuItem(
                                 text = { Text("🧠 Memori Agent") },
@@ -1398,73 +1508,6 @@ fun ChatListScreen(
             }
         )
     }
-
-    if (showHiddenLauncherSafetyDialog) {
-        AlertDialog(
-            onDismissRequest = { showHiddenLauncherSafetyDialog = false },
-            title = {
-                Text(
-                    text = "Pengaturan Home & Launcher (Safety)",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Menu darurat untuk mengelola launcher atau keluar dari aplikasi:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    OutlinedButton(
-                        onClick = {
-                            showHiddenLauncherSafetyDialog = false
-                            SystemHomeManager.requestHomeRole(context)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Set sebagai Launcher Default")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            showHiddenLauncherSafetyDialog = false
-                            SystemHomeManager.launchDefaultLauncher(context)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Buka Launcher Lain")
-                    }
-
-                    Button(
-                        onClick = {
-                            showHiddenLauncherSafetyDialog = false
-                            val activity = context as? ComponentActivity
-                            activity?.finish()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Keluar Aplikasi")
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(
-                    onClick = { showHiddenLauncherSafetyDialog = false },
-                    modifier = Modifier.testTag("dismiss_safety_dialog_button")
-                ) {
-                    Text("Tutup")
-                }
-            }
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1481,10 +1524,18 @@ fun ChatDetailScreen(
     onThemeChanged: (Int) -> Unit = {},
     onSendMessage: (String) -> Unit,
     onDismissError: () -> Unit,
-    onExitToHome: () -> Unit = {}
+    onOpenBlockWorld: () -> Unit = {},
+    onOpenGodotBridge: () -> Unit = {},
+    onOpenMinecraftBridge: () -> Unit = {},
+    onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenOfflineWeb: () -> Unit = {},
+    onOpenZipFolderTools: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    LaunchedEffect(detailState.isWebSearchEnabled) {
+        OfflineWebRepository.chatWebSearchActive = detailState.isWebSearchEnabled
+    }
     val feedbackPrefs = remember(context) {
         context.applicationContext.getSharedPreferences("chat_message_feedback_prefs", Context.MODE_PRIVATE)
     }
@@ -1516,7 +1567,7 @@ fun ChatDetailScreen(
     }
     var showLocalAdvancedDialog by rememberSaveable { mutableStateOf(false) }
     var showTaskQueueSheet by rememberSaveable { mutableStateOf(false) }
-    var showAttachmentMenu by rememberSaveable { mutableStateOf(false) }
+    var showToolsSheet by rememberSaveable { mutableStateOf(false) }
     var localTaskInput by rememberSaveable { mutableStateOf("") }
 
     val messages = detailState.session?.messages ?: emptyList()
@@ -1569,11 +1620,19 @@ fun ChatDetailScreen(
         }
     }
 
-    LaunchedEffect(messages.size, detailState.isGenerating, detailState.streamingText?.length) {
+    LaunchedEffect(messages.size) {
         val hasExtraBubble = detailState.isGenerating || detailState.streamingText != null
         val totalItems = messages.size + if (hasExtraBubble) 1 else 0
         if (totalItems > 0) {
             lazyListState.animateScrollToItem(totalItems - 1)
+        }
+    }
+
+    LaunchedEffect(detailState.isGenerating, (detailState.streamingText?.length ?: 0) / 48) {
+        val hasExtraBubble = detailState.isGenerating || detailState.streamingText != null
+        val totalItems = messages.size + if (hasExtraBubble) 1 else 0
+        if (hasExtraBubble && totalItems > 0) {
+            lazyListState.scrollToItem(totalItems - 1)
         }
     }
 
@@ -1657,7 +1716,7 @@ fun ChatDetailScreen(
                             }
                         }
                         Text(
-                            text = "Glosgano AI • Offline First",
+                            text = "Xelosgano AI • Offline First",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp
@@ -1740,7 +1799,18 @@ fun ChatDetailScreen(
             ) {
                 HorizontalDivider(color = Color(0x3300F0FF), thickness = 1.dp)
 
-                if (!isModelLoaded && !isEmbeddingLoaded && !isRuleBasedLoaded) {
+                val showLocalModelBanner = ModelHandleHolder.handle == 0L &&
+                    !isModelLoaded &&
+                    !detailState.isCloudAiEnabled &&
+                    !RuleBasedRepository.isRuleBasedLoaded &&
+                    !isRuleBasedLoaded &&
+                    !detailState.isRetrievalOnlyMode &&
+                    !isEmbeddingLoaded
+                val showRetrievalOnlyBanner = !isModelLoaded &&
+                    !detailState.isCloudAiEnabled &&
+                    isEmbeddingLoaded
+
+                if (showLocalModelBanner) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1774,7 +1844,7 @@ fun ChatDetailScreen(
                             }
                         }
                     }
-                } else if (!isModelLoaded && isEmbeddingLoaded) {
+                } else if (showRetrievalOnlyBanner) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1851,109 +1921,6 @@ fun ChatDetailScreen(
                                         contentDescription = "Tutup Error",
                                         tint = Color.White.copy(alpha = 0.8f),
                                         modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // FilterChip Row untuk memilih kitab & mode pencarian
-                if (detailState.availableKitabs.isNotEmpty() || (isModelLoaded && isEmbeddingLoaded)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                    ) {
-                        if (detailState.selectedKitab != null) {
-                            Text(
-                                text = "🔍 Mencari di: ${detailState.selectedKitab}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CyberNeonCyan,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp, vertical = 2.dp)
-                                    .testTag("active_kitab_filter_header")
-                            )
-                        }
-                        LazyRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("kitab_filter_row"),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (isModelLoaded && isEmbeddingLoaded) {
-                                item(key = "__MODE_TOGGLE__") {
-                                    FilterChip(
-                                        selected = detailState.isRetrievalOnlyMode,
-                                        onClick = { viewModel.toggleRetrievalOnlyMode() },
-                                        label = {
-                                            Text(
-                                                if (detailState.isRetrievalOnlyMode) {
-                                                    LanguageManager.getString(context, "mode_search_kitab")
-                                                } else {
-                                                    LanguageManager.getString(context, "mode_chat_ai")
-                                                }
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = Color(0x3300F0FF),
-                                            selectedLabelColor = CyberNeonCyan,
-                                            containerColor = CyberCardBg,
-                                            labelColor = Color.White.copy(alpha = 0.7f)
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = detailState.isRetrievalOnlyMode,
-                                            borderColor = if (detailState.isRetrievalOnlyMode) CyberNeonCyan else Color(0x3300F0FF)
-                                        ),
-                                        modifier = Modifier.testTag("toggle_retrieval_mode_chip")
-                                    )
-                                }
-                            }
-                            if (detailState.availableKitabs.isNotEmpty()) {
-                                item(key = "__ALL_KITABS__") {
-                                    val isAllSelected = detailState.selectedKitab == null
-                                    FilterChip(
-                                        selected = isAllSelected,
-                                        onClick = { viewModel.setSelectedKitab(null) },
-                                        label = { Text(LanguageManager.getString(context, "all")) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = Color(0x3300F0FF),
-                                            selectedLabelColor = CyberNeonCyan,
-                                            containerColor = CyberCardBg,
-                                            labelColor = Color.White.copy(alpha = 0.7f)
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = isAllSelected,
-                                            borderColor = if (isAllSelected) CyberNeonCyan else Color(0x3300F0FF)
-                                        ),
-                                        modifier = Modifier.testTag("filter_chip_all")
-                                    )
-                                }
-                                items(
-                                    items = detailState.availableKitabs,
-                                    key = { it }
-                                ) { kitabName ->
-                                    val isSelected = detailState.selectedKitab == kitabName
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { viewModel.setSelectedKitab(kitabName) },
-                                        label = { Text(kitabName) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = Color(0x3300F0FF),
-                                            selectedLabelColor = CyberNeonCyan,
-                                            containerColor = CyberCardBg,
-                                            labelColor = Color.White.copy(alpha = 0.7f)
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = isSelected,
-                                            borderColor = if (isSelected) CyberNeonCyan else Color(0x3300F0FF)
-                                        ),
-                                        modifier = Modifier.testTag("filter_chip_$kitabName")
                                     )
                                 }
                             }
@@ -2115,184 +2082,6 @@ fun ChatDetailScreen(
                     }
                 }
 
-                // Root Shell Agent Control Bar & Turbo Mode (Toggle Switch & Tombol STOP)
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                        .testTag("root_agent_control_card"),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (detailState.rootAgentEnabled)
-                            Color(0x33FF0055)
-                        else if (detailState.isTurboModeEnabled)
-                            Color(0x33FFB300)
-                        else
-                            CyberCardBg
-                    ),
-                    border = BorderStroke(
-                        1.dp,
-                        if (detailState.rootAgentEnabled) Color(0xFFFF0055)
-                        else if (detailState.isTurboModeEnabled) CyberBorderMagenta
-                        else CyberBorderCyan
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Switch(
-                                    checked = detailState.rootAgentEnabled,
-                                    onCheckedChange = { viewModel.setRootAgentEnabled(it) },
-                                    enabled = detailState.isRootAvailable,
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = CyberNeonMagenta,
-                                        checkedTrackColor = Color(0x66FF0055)
-                                    ),
-                                    modifier = Modifier.testTag("root_agent_switch")
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "Root Agent",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (detailState.rootAgentEnabled)
-                                                CyberNeonMagenta
-                                            else
-                                                Color.White
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = if (detailState.isRootAvailable) "ROOT OK" else "TIDAK ADA ROOT",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (detailState.isRootAvailable)
-                                                CyberNeonGreen
-                                            else
-                                                Color(0xFFFF5252),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Text(
-                                        text = if (!detailState.isRootAvailable)
-                                            "Perangkat tidak memiliki akses root (su)"
-                                        else if (detailState.isTaskRunning)
-                                            "⚡ Antrean tugas bertahap sedang berjalan..."
-                                        else if (detailState.rootAgentEnabled)
-                                            "Eksperimen kontrol layar aktif (otomatis jalankan [SHELL])"
-                                        else
-                                            "Kontrol layar via perintah shell",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.7f)
-                                    )
-                                    val tQueue = detailState.session?.taskQueue ?: emptyList()
-                                    if (tQueue.isNotEmpty()) {
-                                        val done = tQueue.count { it.isCompleted }
-                                        Text(
-                                            text = "📋 Antrean: $done/${tQueue.size} tugas selesai",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (detailState.isTaskRunning) CyberNeonCyan else CyberNeonPurple,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (detailState.rootAgentEnabled || detailState.isTaskRunning) {
-                                Button(
-                                    onClick = {
-                                        viewModel.stopTaskQueue()
-                                        viewModel.stopRootAgent()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFFF0055),
-                                        contentColor = Color.White
-                                    ),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .padding(start = 8.dp)
-                                        .testTag("root_agent_stop_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "STOP",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "STOP",
-                                        fontWeight = FontWeight.Black
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            color = Color(0x3300F0FF)
-                        )
-
-                        // Turbo Mode Toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "⚡ Turbo Mode",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (detailState.isTurboModeEnabled) CyberNeonAmber else Color.White
-                                    )
-                                    if (detailState.isTurboModeEnabled) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = Color(0x33FFB300),
-                                            border = BorderStroke(1.dp, CyberNeonAmber)
-                                        ) {
-                                            Text(
-                                                text = "PERFORMANCE",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                                color = CyberNeonAmber,
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = "CPU Performance + Drop Cache (Root)",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                    color = Color.White.copy(alpha = 0.7f)
-                                )
-                            }
-                            Switch(
-                                checked = detailState.isTurboModeEnabled,
-                                onCheckedChange = { viewModel.toggleTurboMode() },
-                                enabled = detailState.isRootAvailable,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = CyberNeonAmber,
-                                    checkedTrackColor = Color(0x66FFB300)
-                                ),
-                                modifier = Modifier.testTag("turbo_mode_switch")
-                            )
-                        }
-                    }
-                }
-
                 // Dynamic ReAct Planning Indicator, Progress, Extend Notice & Tombol Lanjutkan
                 val hasDynamicPlanUi = detailState.agentPlanEstimatedIterations != null ||
                     detailState.agentCurrentIteration > 0 ||
@@ -2386,199 +2175,137 @@ fun ChatDetailScreen(
                     }
                 }
 
-                // Web Search, Turbo, Cloud & TTS Quick Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = detailState.isWebSearchEnabled,
-                        onClick = { viewModel.toggleWebSearch() },
-                        label = {
-                            Text(
-                                text = LanguageManager.getString(context, "chip_search"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (detailState.isWebSearchEnabled) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = "Web Search",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0x3300F0FF),
-                            selectedLabelColor = CyberNeonCyan,
-                            selectedLeadingIconColor = CyberNeonCyan,
-                            containerColor = CyberCardBg,
-                            labelColor = Color.White.copy(alpha = 0.7f),
-                            iconColor = Color.White.copy(alpha = 0.7f)
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = detailState.isWebSearchEnabled,
-                            borderColor = if (detailState.isWebSearchEnabled) CyberNeonCyan else Color(0x3300F0FF)
-                        ),
-                        modifier = Modifier.testTag("toggle_web_search_chip")
-                    )
+                // Indikator status ringkas (hanya tampil bila ada mode aktif agar area chat tetap bersih)
+                val hasActiveStatusBar = detailState.rootAgentEnabled ||
+                    detailState.isTaskRunning ||
+                    detailState.isCloudAiEnabled ||
+                    detailState.isWebSearchEnabled ||
+                    detailState.isTurboModeEnabled ||
+                    detailState.isTtsEnabled ||
+                    detailState.isTranslatorEnabled ||
+                    detailState.isRetrievalOnlyMode ||
+                    detailState.selectedKitab != null ||
+                    detailState.isSearchingWeb
 
-                    FilterChip(
-                        selected = detailState.isTurboModeEnabled,
-                        onClick = { viewModel.toggleTurboMode() },
-                        label = {
-                            Text(
-                                text = LanguageManager.getString(context, "chip_turbo"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (detailState.isTurboModeEnabled) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0x33FFB300),
-                            selectedLabelColor = CyberNeonAmber,
-                            containerColor = CyberCardBg,
-                            labelColor = Color.White.copy(alpha = 0.7f)
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = detailState.isTurboModeEnabled,
-                            borderColor = if (detailState.isTurboModeEnabled) CyberNeonAmber else Color(0x33FFB300)
-                        ),
-                        modifier = Modifier.testTag("toggle_turbo_mode_chip")
-                    )
-
-                    FilterChip(
-                        selected = detailState.isCloudAiEnabled,
-                        onClick = { viewModel.toggleCloudAi() },
-                        label = {
-                            Text(
-                                text = LanguageManager.getString(context, "chip_cloud"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (detailState.isCloudAiEnabled) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0x33BD00FF),
-                            selectedLabelColor = CyberNeonMagenta,
-                            containerColor = CyberCardBg,
-                            labelColor = Color.White.copy(alpha = 0.7f)
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = detailState.isCloudAiEnabled,
-                            borderColor = if (detailState.isCloudAiEnabled) CyberNeonMagenta else Color(0x33BD00FF)
-                        ),
-                        modifier = Modifier.testTag("toggle_cloud_ai_chip")
-                    )
-
-                    FilterChip(
-                        selected = detailState.isTtsEnabled,
-                        onClick = { viewModel.toggleTts() },
-                        label = {
-                            Text(
-                                text = if (detailState.isTtsEnabled) {
-                                    LanguageManager.getString(context, "chip_tts_on")
-                                } else {
-                                    LanguageManager.getString(context, "chip_tts_off")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (detailState.isTtsEnabled) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0x3300FF66),
-                            selectedLabelColor = Color(0xFF00FF66),
-                            containerColor = CyberCardBg,
-                            labelColor = Color.White.copy(alpha = 0.7f)
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = detailState.isTtsEnabled,
-                            borderColor = if (detailState.isTtsEnabled) Color(0xFF00FF66) else Color(0x3300FF66)
-                        ),
-                        modifier = Modifier.testTag("toggle_tts_chip")
-                    )
-
-                    FilterChip(
-                        selected = detailState.isTranslatorEnabled,
-                        onClick = { viewModel.toggleTranslator() },
-                        label = {
-                            Text(
-                                text = LanguageManager.getString(context, "chip_translate"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (detailState.isTranslatorEnabled) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0x3300F0FF),
-                            selectedLabelColor = CyberNeonCyan,
-                            containerColor = CyberCardBg,
-                            labelColor = Color.White.copy(alpha = 0.7f)
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = detailState.isTranslatorEnabled,
-                            borderColor = if (detailState.isTranslatorEnabled) CyberNeonCyan else Color(0x3300F0FF)
-                        ),
-                        modifier = Modifier.testTag("toggle_translator_chip")
-                    )
-
-                    if (detailState.isSearchingWeb) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 1.5.dp,
-                                color = CyberNeonCyan
-                            )
-                            Text(
-                                text = LanguageManager.getString(context, "searching_web"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CyberNeonCyan
-                            )
+                AnimatedVisibility(visible = hasActiveStatusBar) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .testTag("active_tools_status_strip"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (detailState.rootAgentEnabled || detailState.isTaskRunning) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0x33FF0055),
+                                border = BorderStroke(1.dp, Color(0xFFFF0055)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        viewModel.stopTaskQueue()
+                                        viewModel.stopRootAgent()
+                                    }
+                                    .testTag("quick_stop_root_badge")
+                            ) {
+                                Text(
+                                    text = "■ STOP Agent",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (detailState.isCloudAiEnabled) {
+                            ActiveModeBadge("☁️ Cloud", CyberNeonMagenta) { showToolsSheet = true }
+                        }
+                        if (detailState.isWebSearchEnabled) {
+                            ActiveModeBadge("🌐 Cari", CyberNeonCyan) { showToolsSheet = true }
+                        }
+                        if (detailState.isTurboModeEnabled) {
+                            ActiveModeBadge("⚡ Turbo", CyberNeonAmber) { showToolsSheet = true }
+                        }
+                        if (detailState.isTtsEnabled) {
+                            ActiveModeBadge("🔊 Suara", CyberNeonGreen) { showToolsSheet = true }
+                        }
+                        if (detailState.isTranslatorEnabled) {
+                            ActiveModeBadge("🈯 Terjemah", CyberNeonCyan) { showToolsSheet = true }
+                        }
+                        if (detailState.isRetrievalOnlyMode || detailState.selectedKitab != null) {
+                            val kitabLabel = detailState.selectedKitab?.let { "🔍 $it" } ?: "🔍 Cari Kitab"
+                            ActiveModeBadge(kitabLabel, CyberNeonCyan) { showToolsSheet = true }
+                        }
+                        if (detailState.isSearchingWeb) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = CyberNeonCyan
+                                )
+                                Text(
+                                    text = LanguageManager.getString(context, "searching_web"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyberNeonCyan
+                                )
+                            }
                         }
                     }
                 }
+
+                val hasAnyToolActive = hasActiveStatusBar ||
+                    (detailState.session?.taskQueue?.isNotEmpty() == true)
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        onClick = { showTaskQueueSheet = true },
+                    Surface(
+                        onClick = { showToolsSheet = true },
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (hasAnyToolActive) Color(0x3300F0FF) else CyberCardBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasAnyToolActive) CyberNeonCyan else CyberBorderCyan.copy(alpha = 0.7f)
+                        ),
                         modifier = Modifier
-                            .size(48.dp)
-                            .testTag("open_tasks_bottom_button")
+                            .heightIn(min = 48.dp)
+                            .testTag("unified_tools_button")
                     ) {
-                        Text("📋", fontSize = 20.sp)
-                    }
-
-                    IconButton(
-                        onClick = { showAttachmentMenu = true },
-                        enabled = !detailState.isGenerating,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("attach_menu_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = LanguageManager.getString(context, "attach_media_file"),
-                            tint = if (!detailState.isGenerating) {
-                                CyberNeonCyan
-                            } else {
-                                Color.White.copy(alpha = 0.3f)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Menu Tools & Lampiran",
+                                tint = CyberNeonCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Tools",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            if (hasAnyToolActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(CyberNeonCyan)
+                                )
                             }
-                        )
+                        }
                     }
 
                     OutlinedTextField(
@@ -2741,8 +2468,175 @@ fun ChatDetailScreen(
                             }
                         } else {
                             Column(
-                                horizontalAlignment = Alignment.Start
+                                horizontalAlignment = Alignment.Start,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                if (!message.thinkingText.isNullOrBlank()) {
+                                    var isThinkingExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
+                                    Surface(
+                                        modifier = Modifier
+                                            .widthIn(max = maxBubbleWidth)
+                                            .testTag("message_thinking_block_${message.id}"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = AgentThinkingContainer,
+                                        border = BorderStroke(1.dp, AgentThinkingBorder),
+                                        tonalElevation = 2.dp
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .clickable { isThinkingExpanded = !isThinkingExpanded }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                                    .testTag("message_thinking_toggle_${message.id}"),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = if (isThinkingExpanded) "🧠 Thinking ▾" else "🧠 Thinking ▸",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = AgentThinkingHeader
+                                                )
+                                                Text(
+                                                    text = if (isThinkingExpanded) "Tutup" else "Lihat proses",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AgentThinkingBorder
+                                                )
+                                            }
+                                            AnimatedVisibility(visible = isThinkingExpanded) {
+                                                Column(modifier = Modifier.fillMaxWidth()) {
+                                                    HorizontalDivider(color = AgentThinkingBorder.copy(alpha = 0.35f))
+                                                    SelectionContainer {
+                                                        Text(
+                                                            text = message.thinkingText,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = AgentThinkingText,
+                                                            modifier = Modifier
+                                                                .padding(12.dp)
+                                                                .testTag("message_thinking_content_${message.id}")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                val executions = message.toolExecutions
+                                if (!executions.isNullOrEmpty()) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .widthIn(max = maxBubbleWidth)
+                                            .testTag("message_command_block_${message.id}"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = AgentCommandContainer,
+                                        border = BorderStroke(1.dp, AgentCommandBorder),
+                                        tonalElevation = 2.dp
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "⚡ Command (${executions.size})",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = AgentCommandHeader
+                                            )
+                                            executions.forEachIndexed { execIdx, exec ->
+                                                var isExecExpanded by rememberSaveable(message.id, execIdx) {
+                                                    mutableStateOf(execIdx == executions.lastIndex || executions.size <= 2)
+                                                }
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("message_command_item_${message.id}_$execIdx"),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = AgentCommandOutputContainer,
+                                                    border = BorderStroke(1.dp, AgentCommandBorder.copy(alpha = 0.45f))
+                                                ) {
+                                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 48.dp)
+                                                                .clickable { isExecExpanded = !isExecExpanded }
+                                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = "🛠️ ${exec.tool}",
+                                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                                        fontFamily = FontFamily.Monospace,
+                                                                        fontWeight = FontWeight.Bold
+                                                                    ),
+                                                                    color = AgentCommandHeader
+                                                                )
+                                                                if (exec.args.isNotBlank()) {
+                                                                    Text(
+                                                                        text = exec.args.lineSequence().firstOrNull().orEmpty(),
+                                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                                            fontFamily = FontFamily.Monospace
+                                                                        ),
+                                                                        color = AgentCommandArgsText,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
+                                                            Text(
+                                                                text = if (isExecExpanded) "▾" else "▸",
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = AgentCommandHeader,
+                                                                modifier = Modifier.padding(start = 8.dp)
+                                                            )
+                                                        }
+                                                        AnimatedVisibility(visible = isExecExpanded) {
+                                                            SelectionContainer {
+                                                                Column(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                                ) {
+                                                                    if (exec.args.isNotBlank() && exec.args.contains("\n")) {
+                                                                        Text(
+                                                                            text = "Args:\n${exec.args}",
+                                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                                fontFamily = FontFamily.Monospace,
+                                                                                fontSize = 11.sp
+                                                                            ),
+                                                                            color = AgentCommandArgsText
+                                                                        )
+                                                                    }
+                                                                    if (exec.output.isNotBlank()) {
+                                                                        Text(
+                                                                            text = exec.output,
+                                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                                fontFamily = FontFamily.Monospace,
+                                                                                fontSize = 11.sp
+                                                                            ),
+                                                                            color = AgentCommandOutputText
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Surface(
                                     modifier = Modifier.widthIn(max = maxBubbleWidth),
                                     shape = RoundedCornerShape(
@@ -2807,7 +2701,7 @@ fun ChatDetailScreen(
                                                 modifier = Modifier.padding(2.dp)
                                             )
                                         }
-                                        if (!message.shellOutput.isNullOrBlank()) {
+                                        if (!message.shellOutput.isNullOrBlank() && message.toolExecutions.isNullOrEmpty()) {
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Surface(
                                                 modifier = Modifier
@@ -3262,6 +3156,8 @@ fun ChatDetailScreen(
             onSettingsChange = { updated ->
                 currentSettings = updated
                 SettingsRepository.save(context, updated)
+                SettingsRepository.saveAgentPrompt(context, updated.agentSystemPrompt)
+                SettingsRepository.saveToolCallFormat(context, updated.toolCallFormat)
                 onThemeChanged(updated.appTheme)
                 showLocalAdvancedDialog = false
                 Toast.makeText(context, "Pengaturan lanjutan disimpan", Toast.LENGTH_SHORT).show()
@@ -3284,156 +3180,43 @@ fun ChatDetailScreen(
         )
     }
 
-    if (showAttachmentMenu) {
-        val attachmentSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showAttachmentMenu = false },
-            sheetState = attachmentSheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.testTag("attachment_menu_bottom_sheet")
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 32.dp)
-            ) {
-                Text(
-                    text = "Lampirkan",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Item 1: Kamera
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Kamera",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "Ambil foto langsung dengan kamera",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CameraAlt,
-                                contentDescription = "Kamera",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            showAttachmentMenu = false
-                            cameraLauncher.launch(null)
-                        }
-                        .testTag("attachment_option_camera")
-                )
-
-                // Item 2: Foto
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Foto",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "Pilih gambar dari galeri perangkat",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Photo,
-                                contentDescription = "Foto",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            showAttachmentMenu = false
-                            imagePickerLauncher.launch("image/*")
-                        }
-                        .testTag("attachment_option_photo")
-                )
-
-                // Item 3: File
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "File",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "Pilih dokumen teks, file ZIP, atau file lainnya",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.tertiaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Description,
-                                contentDescription = "File",
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            showAttachmentMenu = false
-                            filePickerLauncher.launch("*/*")
-                        }
-                        .testTag("attachment_option_file")
-                )
-            }
-        }
+    if (showToolsSheet) {
+        ChatToolsBottomSheet(
+            detailState = detailState,
+            isModelLoaded = isModelLoaded,
+            isEmbeddingLoaded = isEmbeddingLoaded,
+            onDismiss = { showToolsSheet = false },
+            onOpenCamera = { cameraLauncher.launch(null) },
+            onPickImage = { imagePickerLauncher.launch("image/*") },
+            onPickFile = { filePickerLauncher.launch("*/*") },
+            onPasteClipboard = {
+                val clipText = clipboardManager.getText()?.text?.trim().orEmpty()
+                if (clipText.isNotEmpty()) {
+                    inputText = if (inputText.isBlank()) clipText else "$inputText $clipText"
+                } else {
+                    Toast.makeText(context, "Clipboard kosong", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onOpenTaskQueue = { showTaskQueueSheet = true },
+            onToggleWebSearch = { viewModel.toggleWebSearch() },
+            onToggleTurboMode = { viewModel.toggleTurboMode() },
+            onToggleCloudAi = { viewModel.toggleCloudAi() },
+            onToggleTts = { viewModel.toggleTts() },
+            onToggleTranslator = { viewModel.toggleTranslator() },
+            onSetRootAgentEnabled = { viewModel.setRootAgentEnabled(it) },
+            onStopRootAgent = {
+                viewModel.stopTaskQueue()
+                viewModel.stopRootAgent()
+            },
+            onToggleRetrievalOnlyMode = { viewModel.toggleRetrievalOnlyMode() },
+            onSelectKitab = { viewModel.setSelectedKitab(it) },
+            onOpenBlockWorld = onOpenBlockWorld,
+            onOpenGodotBridge = onOpenGodotBridge,
+            onOpenMinecraftBridge = onOpenMinecraftBridge,
+            onOpenMinecraft090Bridge = onOpenMinecraft090Bridge,
+            onOpenOfflineWeb = onOpenOfflineWeb,
+            onOpenZipFolderTools = onOpenZipFolderTools
+        )
     }
 
     if (showTaskQueueSheet) {
@@ -4532,7 +4315,7 @@ fun AdvancedSettingsDialog(
                     BackgroundManager.setBackgroundImage(context, uri)
                 }
                 if (saved) {
-                    Toast.makeText(context, "Background launcher diperbarui", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Background aplikasi diperbarui", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Gagal menyimpan gambar background", Toast.LENGTH_LONG).show()
                 }
@@ -4555,6 +4338,11 @@ fun AdvancedSettingsDialog(
     var isSafeModeEnabled by remember(settings) { mutableStateOf(settings.isSafeModeEnabled) }
     var isDynamicPlanningEnabled by remember(settings) { mutableStateOf(settings.isDynamicPlanningEnabled) }
     var staticPlanningMode by remember(settings) { mutableStateOf(settings.staticPlanningMode) }
+    var agentToolMode by remember(settings) { mutableStateOf(settings.agentToolMode) }
+    var toolModeDropdownExpanded by remember { mutableStateOf(false) }
+    var toolCallFormat by remember(settings) { mutableStateOf(settings.toolCallFormat) }
+    var toolCallFormatDropdownExpanded by remember { mutableStateOf(false) }
+    val deviceCapability = remember(context) { DeviceCapabilityDetector.detect(context) }
     var validationErrorMessage by remember { mutableStateOf<String?>(null) }
 
     val parsedNCtx = nCtxText.toIntOrNull()
@@ -4732,7 +4520,7 @@ fun AdvancedSettingsDialog(
                     }
                 }
 
-                // Section: Background / Wallpaper Launcher
+                // Section: Background / Wallpaper Aplikasi
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -5728,6 +5516,191 @@ fun AdvancedSettingsDialog(
                     }
                 }
 
+                // Section: Mode Tool Agent (AI Lokal & Cloud)
+                val resolvedActiveMode = if (agentToolMode.equals(DeviceCapabilityDetector.MODE_AUTO, ignoreCase = true)) {
+                    deviceCapability.recommendedMode
+                } else {
+                    agentToolMode
+                }
+                val activeModeDisplayName = DeviceCapabilityDetector.getModeDisplayName(resolvedActiveMode)
+                val activeModeToolCount = SettingsRepository.getToolCountForDisplay(resolvedActiveMode)
+                val toolModeOptions = listOf(
+                    DeviceCapabilityDetector.MODE_AUTO to "Auto (deteksi RAM)",
+                    DeviceCapabilityDetector.MODE_ULTRA_LITE to "Ultra-Lite (5 tools, Ctx 512)",
+                    DeviceCapabilityDetector.MODE_LITE to "Lite (8 tools, Ctx 1024)",
+                    DeviceCapabilityDetector.MODE_STANDARD to "Standard (20 tools, Ctx 2048)",
+                    DeviceCapabilityDetector.MODE_FULL to "Full (52 tools, Ctx 4096)",
+                    DeviceCapabilityDetector.MODE_FLAGSHIP to "Flagship (52 tools, Ctx 8192)"
+                )
+                val selectedToolModeLabel = toolModeOptions.firstOrNull {
+                    it.first.equals(agentToolMode, ignoreCase = true)
+                }?.second ?: "Auto (deteksi RAM)"
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("agent_tool_mode_settings_card"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Mode Tool Agent",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { toolModeDropdownExpanded = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("agent_tool_mode_dropdown_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = selectedToolModeLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Pilih Mode Tool Agent"
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = toolModeDropdownExpanded,
+                                onDismissRequest = { toolModeDropdownExpanded = false }
+                            ) {
+                                toolModeOptions.forEach { (modeKey, optionLabel) ->
+                                    DropdownMenuItem(
+                                        text = { Text(optionLabel) },
+                                        onClick = {
+                                            agentToolMode = modeKey
+                                            toolModeDropdownExpanded = false
+                                        },
+                                        modifier = Modifier.testTag("agent_tool_mode_option_${modeKey.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "RAM: ${DeviceCapabilityDetector.formatRamLabel(deviceCapability.totalRamMb)} → Rekomendasi: ${DeviceCapabilityDetector.getModeDisplayName(deviceCapability.recommendedMode)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("agent_tool_mode_ram_info")
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Mode aktif: $activeModeDisplayName ($activeModeToolCount tools)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("agent_tool_mode_active_info")
+                        )
+                    }
+                }
+
+                // Section: Format Tool Calling
+                val toolCallFormatOptions = listOf(
+                    SettingsRepository.TOOL_FORMAT_TOOL to "[TOOL] (Default — teks sederhana)",
+                    SettingsRepository.TOOL_FORMAT_JSON to "tool_calls (OpenAI JSON)",
+                    SettingsRepository.TOOL_FORMAT_XML to "<tool_call> (XML)",
+                    SettingsRepository.TOOL_FORMAT_AUTO to "Auto (deteksi otomatis)"
+                )
+                val selectedToolCallFormatLabel = toolCallFormatOptions.firstOrNull {
+                    it.first.equals(toolCallFormat, ignoreCase = true)
+                }?.second ?: "[TOOL] (Default — teks sederhana)"
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tool_call_format_settings_card"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Format Tool Calling",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { toolCallFormatDropdownExpanded = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("tool_call_format_dropdown_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = selectedToolCallFormatLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Pilih Format Tool Calling"
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = toolCallFormatDropdownExpanded,
+                                onDismissRequest = { toolCallFormatDropdownExpanded = false }
+                            ) {
+                                toolCallFormatOptions.forEach { (formatKey, optionLabel) ->
+                                    DropdownMenuItem(
+                                        text = { Text(optionLabel) },
+                                        onClick = {
+                                            toolCallFormat = formatKey
+                                            toolCallFormatDropdownExpanded = false
+                                        },
+                                        modifier = Modifier.testTag("tool_call_format_option_${formatKey.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val formatHelperText = when (toolCallFormat.uppercase()) {
+                            SettingsRepository.TOOL_FORMAT_JSON -> "System prompt & parser menggunakan OpenAI JSON (tool_calls) dengan balasan role tool."
+                            SettingsRepository.TOOL_FORMAT_XML -> "System prompt & parser menggunakan tag <tool_call>{...}</tool_call>."
+                            SettingsRepository.TOOL_FORMAT_AUTO -> "Parser mencoba mendeteksi [TOOL], tool_calls JSON, dan <tool_call> XML secara otomatis."
+                            else -> "Format teks sederhana paling kompatibel untuk model lokal & cloud."
+                        }
+                        Text(
+                            text = formatHelperText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("tool_call_format_helper_text")
+                        )
+                    }
+                }
+
                 validationErrorMessage?.let { errMsg ->
                     Card(
                         modifier = Modifier
@@ -5765,6 +5738,8 @@ fun AdvancedSettingsDialog(
                         isSafeModeEnabled = GenerationSettingsDefaults.DEFAULT_IS_SAFE_MODE_ENABLED
                         isDynamicPlanningEnabled = GenerationSettingsDefaults.DEFAULT_IS_DYNAMIC_PLANNING_ENABLED
                         staticPlanningMode = GenerationSettingsDefaults.DEFAULT_STATIC_PLANNING_MODE
+                        agentToolMode = GenerationSettingsDefaults.DEFAULT_AGENT_TOOL_MODE
+                        toolCallFormat = GenerationSettingsDefaults.DEFAULT_TOOL_CALL_FORMAT
                         appThemeValue = GenerationSettingsDefaults.DEFAULT_APP_THEME
                         onThemePreviewChange(GenerationSettingsDefaults.DEFAULT_APP_THEME)
                         validationErrorMessage = null
@@ -5805,9 +5780,7 @@ fun AdvancedSettingsDialog(
                         systemPrompt = systemPromptText.ifBlank {
                             GenerationSettingsDefaults.DEFAULT_SYSTEM_PROMPT
                         },
-                        agentSystemPrompt = agentSystemPromptText.ifBlank {
-                            GenerationSettingsDefaults.DEFAULT_AGENT_SYSTEM_PROMPT
-                        },
+                        agentSystemPrompt = agentSystemPromptText,
                         chatmlTemplate = chatmlTemplateText.ifBlank {
                             GenerationSettingsDefaults.DEFAULT_CHATML_TEMPLATE
                         },
@@ -5823,7 +5796,9 @@ fun AdvancedSettingsDialog(
                         isSafeModeEnabled = isSafeModeEnabled,
                         isDynamicPlanningEnabled = isDynamicPlanningEnabled,
                         staticPlanningMode = staticPlanningMode,
-                        agentMaxIterations = settings.agentMaxIterations
+                        agentMaxIterations = settings.agentMaxIterations,
+                        agentToolMode = agentToolMode,
+                        toolCallFormat = toolCallFormat
                     )
                     onSettingsChange(finalSettings)
                 },

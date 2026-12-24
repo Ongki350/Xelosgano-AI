@@ -1,5 +1,7 @@
 package com.example.ai
 
+import android.content.Context
+
 enum class AgentPlanningMode(val label: String, val maxIterations: Int) {
     FAST("FAST (5 iterasi)", 5),
     STANDARD("STANDARD (10 iterasi)", 10),
@@ -22,7 +24,9 @@ data class GenerationSettings(
     val isSafeModeEnabled: Boolean = GenerationSettingsDefaults.DEFAULT_IS_SAFE_MODE_ENABLED,
     val isDynamicPlanningEnabled: Boolean = GenerationSettingsDefaults.DEFAULT_IS_DYNAMIC_PLANNING_ENABLED,
     val staticPlanningMode: String = GenerationSettingsDefaults.DEFAULT_STATIC_PLANNING_MODE,
-    val agentMaxIterations: Int = GenerationSettingsDefaults.DEFAULT_AGENT_MAX_ITERATIONS
+    val agentMaxIterations: Int = GenerationSettingsDefaults.DEFAULT_AGENT_MAX_ITERATIONS,
+    val agentToolMode: String = GenerationSettingsDefaults.DEFAULT_AGENT_TOOL_MODE,
+    val toolCallFormat: String = GenerationSettingsDefaults.DEFAULT_TOOL_CALL_FORMAT
 ) {
     fun resolveStaticMaxIterations(): Int {
         return when (staticPlanningMode.uppercase()) {
@@ -30,6 +34,10 @@ data class GenerationSettings(
             "DEEP" -> AgentPlanningMode.DEEP.maxIterations
             else -> AgentPlanningMode.STANDARD.maxIterations
         }
+    }
+
+    fun getActiveToolMode(context: Context, isLocal: Boolean): String {
+        return SettingsRepository.getActiveToolMode(context, this, isLocal)
     }
 }
 
@@ -112,6 +120,14 @@ object GenerationSettingsDefaults {
     const val DEFAULT_IS_DYNAMIC_PLANNING_ENABLED: Boolean = true
     const val DEFAULT_STATIC_PLANNING_MODE: String = "STANDARD"
     const val DEFAULT_AGENT_MAX_ITERATIONS: Int = 15
+    const val DEFAULT_AGENT_TOOL_MODE: String = DeviceCapabilityDetector.MODE_AUTO
+    const val DEFAULT_TOOL_CALL_FORMAT: String = "TOOL"
+    val ALL_TOOL_CALL_FORMATS: Set<String> = setOf(
+        "TOOL",
+        "TOOL_CALLS_JSON",
+        "TOOL_CALL_XML",
+        "AUTO"
+    )
 
     fun createDefault(): GenerationSettings {
         return GenerationSettings(
@@ -130,7 +146,9 @@ object GenerationSettingsDefaults {
             isSafeModeEnabled = DEFAULT_IS_SAFE_MODE_ENABLED,
             isDynamicPlanningEnabled = DEFAULT_IS_DYNAMIC_PLANNING_ENABLED,
             staticPlanningMode = DEFAULT_STATIC_PLANNING_MODE,
-            agentMaxIterations = DEFAULT_AGENT_MAX_ITERATIONS
+            agentMaxIterations = DEFAULT_AGENT_MAX_ITERATIONS,
+            agentToolMode = DEFAULT_AGENT_TOOL_MODE,
+            toolCallFormat = DEFAULT_TOOL_CALL_FORMAT
         )
     }
 }

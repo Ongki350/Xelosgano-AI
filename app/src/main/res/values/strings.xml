@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Glosgano AI</string>
+    <string name="app_name">Xelosgano AI</string>
     <string name="btn_load_model">Load Model</string>
     <string name="btn_free_model">Free</string>
     <string name="btn_generate">Generate</string>
@@ -8,7 +8,7 @@
     <string name="label_output">Hasil Generate</string>
     <string name="label_error">Error</string>
     <string name="status_idle">Model belum dimuat</string>
-    <string name="accessibility_service_label">Glosgano Remote Control Service</string>
+    <string name="accessibility_service_label">Xelosgano Remote Control Service</string>
     <string name="accessibility_service_description">Layanan aksesibilitas untuk Remote Control HP Host via browser streaming web (eksekusi klik/tap koordinat X,Y).</string>
     <string name="action_copy_message">Salin pesan</string>
     <string name="action_share_message">Bagikan pesan</string>

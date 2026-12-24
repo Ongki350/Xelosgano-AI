@@ -26,6 +26,61 @@ struct VisionContextWrapper {
     int n_threads = 4;
 };
 
+static std::string sanitizeForModifiedUtf8(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    const size_t n = input.size();
+    size_t i = 0;
+    while (i < n) {
+        unsigned char c = static_cast<unsigned char>(input[i]);
+        if (c == 0x00) {
+            out.push_back(static_cast<char>(0xC0));
+            out.push_back(static_cast<char>(0x80));
+            ++i;
+        } else if (c < 0x80) {
+            out.push_back(static_cast<char>(c));
+            ++i;
+        } else if ((c & 0xE0) == 0xC0 && i + 1 < n && (static_cast<unsigned char>(input[i + 1]) & 0xC0) == 0x80) {
+            out.push_back(input[i]);
+            out.push_back(input[i + 1]);
+            i += 2;
+        } else if ((c & 0xF0) == 0xE0 && i + 2 < n &&
+                   (static_cast<unsigned char>(input[i + 1]) & 0xC0) == 0x80 &&
+                   (static_cast<unsigned char>(input[i + 2]) & 0xC0) == 0x80) {
+            out.push_back(input[i]);
+            out.push_back(input[i + 1]);
+            out.push_back(input[i + 2]);
+            i += 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < n &&
+                   (static_cast<unsigned char>(input[i + 1]) & 0xC0) == 0x80 &&
+                   (static_cast<unsigned char>(input[i + 2]) & 0xC0) == 0x80 &&
+                   (static_cast<unsigned char>(input[i + 3]) & 0xC0) == 0x80) {
+            uint32_t cp = ((c & 0x07u) << 18) |
+                          ((static_cast<unsigned char>(input[i + 1]) & 0x3Fu) << 12) |
+                          ((static_cast<unsigned char>(input[i + 2]) & 0x3Fu) << 6) |
+                          (static_cast<unsigned char>(input[i + 3]) & 0x3Fu);
+            if (cp >= 0x10000u && cp <= 0x10FFFFu) {
+                cp -= 0x10000u;
+                uint32_t high = 0xD800u + (cp >> 10);
+                uint32_t low = 0xDC00u + (cp & 0x3FFu);
+                out.push_back(static_cast<char>(0xE0u | ((high >> 12) & 0x0Fu)));
+                out.push_back(static_cast<char>(0x80u | ((high >> 6) & 0x3Fu)));
+                out.push_back(static_cast<char>(0x80u | (high & 0x3Fu)));
+                out.push_back(static_cast<char>(0xE0u | ((low >> 12) & 0x0Fu)));
+                out.push_back(static_cast<char>(0x80u | ((low >> 6) & 0x3Fu)));
+                out.push_back(static_cast<char>(0x80u | (low & 0x3Fu)));
+            } else {
+                out.push_back('?');
+            }
+            i += 4;
+        } else {
+            out.push_back('?');
+            ++i;
+        }
+    }
+    return out;
+}
+
 extern "C" {
 
 // ============================================================================
@@ -93,11 +148,11 @@ Java_com_example_ai_LlamaNativeBridge_nativeGenerate(
         return env->NewStringUTF("Error: Model handle is invalid or not loaded.");
     }
 
-    const char *prompt_str = env->GetStringUTFChars(prompt, nullptr);
+    const char *prompt_str = prompt ? env->GetStringUTFChars(prompt, nullptr) : nullptr;
     std::string prompt_text = prompt_str ? prompt_str : "";
     if (prompt_str) env->ReleaseStringUTFChars(prompt, prompt_str);
 
-    std::string result = "Generated response for: " + prompt_text;
+    std::string result = sanitizeForModifiedUtf8("Generated response for: " + prompt_text);
     return env->NewStringUTF(result.c_str());
 }
 
@@ -118,18 +173,26 @@ Java_com_example_ai_LlamaNativeBridge_nativeGenerateStreaming(
     }
 
     jclass callbackClass = env->GetObjectClass(callback);
+    if (!callbackClass) {
+        return;
+    }
     jmethodID onTokenMethod = env->GetMethodID(callbackClass, "onToken", "(Ljava/lang/String;)V");
     jmethodID onCompleteMethod = env->GetMethodID(callbackClass, "onComplete", "(Ljava/lang/String;)V");
+    (void)onTokenMethod;
+    env->DeleteLocalRef(callbackClass);
 
-    const char *prompt_str = env->GetStringUTFChars(prompt, nullptr);
+    const char *prompt_str = prompt ? env->GetStringUTFChars(prompt, nullptr) : nullptr;
     std::string prompt_text = prompt_str ? prompt_str : "";
     if (prompt_str) env->ReleaseStringUTFChars(prompt, prompt_str);
 
     // Call onComplete
     if (onCompleteMethod) {
-        jstring fullText = env->NewStringUTF(prompt_text.c_str());
-        env->CallVoidMethod(callback, onCompleteMethod, fullText);
-        env->DeleteLocalRef(fullText);
+        std::string safe_text = sanitizeForModifiedUtf8(prompt_text);
+        jstring fullText = env->NewStringUTF(safe_text.c_str());
+        if (fullText) {
+            env->CallVoidMethod(callback, onCompleteMethod, fullText);
+            env->DeleteLocalRef(fullText);
+        }
     }
 }
 
@@ -257,22 +320,29 @@ Java_com_example_ai_LlamaNativeBridge_nativeGenerateVision(
     jobject callback
 ) {
     auto *wrapper = reinterpret_cast<VisionContextWrapper *>(handle);
-    if (!wrapper || !wrapper->ctx || !wrapper->model || !wrapper->mm_ctx || !callback) {
+    if (!wrapper || !wrapper->ctx || !wrapper->model || !wrapper->mm_ctx || !callback || !image_bytes) {
         LOGE("nativeGenerateVision: Invalid vision handle or null parameters");
         return;
     }
 
     jclass callbackClass = env->GetObjectClass(callback);
+    if (!callbackClass) {
+        return;
+    }
     jmethodID onTokenMethod = env->GetMethodID(callbackClass, "onToken", "(Ljava/lang/String;)V");
     jmethodID onCompleteMethod = env->GetMethodID(callbackClass, "onComplete", "(Ljava/lang/String;)V");
     jmethodID onErrorMethod = env->GetMethodID(callbackClass, "onError", "(Ljava/lang/Throwable;)V");
+    env->DeleteLocalRef(callbackClass);
 
-    const char *prompt_str = env->GetStringUTFChars(prompt, nullptr);
+    const char *prompt_str = prompt ? env->GetStringUTFChars(prompt, nullptr) : nullptr;
     std::string prompt_text = prompt_str ? prompt_str : "";
     if (prompt_str) env->ReleaseStringUTFChars(prompt, prompt_str);
 
     jsize len = env->GetArrayLength(image_bytes);
     jbyte *bytes = env->GetByteArrayElements(image_bytes, nullptr);
+    if (!bytes) {
+        return;
+    }
 
     LOGI("nativeGenerateVision: processing image %dx%d (%d bytes), prompt='%s'",
          image_width, image_height, len, prompt_text.c_str());
@@ -292,9 +362,19 @@ Java_com_example_ai_LlamaNativeBridge_nativeGenerateVision(
         LOGE("Failed to process image with mtmd");
         if (onErrorMethod) {
             jclass exClass = env->FindClass("java/lang/RuntimeException");
-            jobject exObj = env->NewObject(exClass, env->GetMethodID(exClass, "<init>", "(Ljava/lang/String;)V"),
-                                          env->NewStringUTF("Gagal memproses gambar melalui mtmd multimodal context."));
-            env->CallVoidMethod(callback, onErrorMethod, exObj);
+            if (exClass) {
+                jmethodID ctor = env->GetMethodID(exClass, "<init>", "(Ljava/lang/String;)V");
+                jstring errMsg = env->NewStringUTF("Gagal memproses gambar melalui mtmd multimodal context.");
+                if (ctor && errMsg) {
+                    jobject exObj = env->NewObject(exClass, ctor, errMsg);
+                    if (exObj) {
+                        env->CallVoidMethod(callback, onErrorMethod, exObj);
+                        env->DeleteLocalRef(exObj);
+                    }
+                }
+                if (errMsg) env->DeleteLocalRef(errMsg);
+                env->DeleteLocalRef(exClass);
+            }
         }
         return;
     }
