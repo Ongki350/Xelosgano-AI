@@ -104,6 +104,29 @@ Implemented Capabilities:
 
 SteveAI dikembangkan sebagai AI Agent yang berorientasi pada tindakan di dalam dunia game, bukan sekadar chatbot yang memberikan jawaban teks.
 
+🏠 Player-Like House Building
+
+SteveAI memiliki kemampuan membangun rumah di Minecraft dengan meniru pola tindakan pemain nyata. Proses konstruksi dilakukan melalui interaksi langsung dengan dunia game, menggunakan penempatan blok secara bertahap hingga menghasilkan bangunan yang dapat digunakan.
+
+Verified Capabilities:
+
+- 🧱 Foundation Construction: Membentuk fondasi bangunan menggunakan cobblestone.
+- 🏗️ Wall Construction: Menyusun dinding secara bertahap.
+- 🪵 Roof Construction: Memasang atap menggunakan wooden planks.
+- 🚪 Door Installation: Membuat akses masuk dan memasang pintu kayu.
+- 🪟 Window Construction: Membuat jendela menggunakan glass.
+- 🔥 Interior Lighting: Memasang torch sebagai penerangan di dalam rumah.
+- 🚶 Player-Like Movement: Bergerak dan menyesuaikan posisi selama proses pembangunan.
+- 🔄 Sequential Construction: Melakukan rangkaian tindakan konstruksi secara berurutan, menyerupai cara pemain membangun secara langsung.
+
+Final Testing Evidence:
+
+Pengujian dilakukan pada Minecraft PE 0.9.0 Alpha Build 8. Screenshot pengujian memperlihatkan proses pembangunan dari fondasi, dinding, atap, pintu, jendela, hingga penerangan interior.
+
+SteveAI mampu menghasilkan rumah dengan struktur fisik yang dibangun melalui tindakan langsung di dalam dunia game, bukan sekadar memunculkan bangunan secara instan.
+
+Development Approach: Player-Like Building Behavior — meniru pola interaksi dan tindakan pemain Minecraft selama proses konstruksi.
+
 🧪 Kotensor (On-Device Training)
 
 - BPE Tokenizer Kustom: "GlosganoBPETokenizer" (1000+ token).
