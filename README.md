@@ -90,6 +90,20 @@ SteveAI menerima perintah melalui Bridge dan melakukan pembangunan di dalam duni
 
 Status pengembangan: SteveAI 0.9.0 Alpha Build 8.
 
+🪓 SteveAI — Survival & Crafting Capabilities
+
+SteveAI tidak hanya menerima perintah, tetapi juga dapat melakukan interaksi langsung dengan lingkungan Minecraft.
+
+Implemented Capabilities:
+
+- 🌳 Wood Gathering: Mengambil kayu dari pohon di dalam dunia Minecraft.
+- 🛠️ Crafting Table Creation: Membuat crafting table melalui interaksi dengan sistem permainan.
+- 🌍 World Interaction: Mengenali dan berinteraksi dengan objek serta lingkungan permainan.
+- 💬 Natural Language Commands: Memahami instruksi pemain seperti perintah membuat item dan menjaga area.
+- 🤖 Autonomous Actions: Menjalankan rangkaian tindakan berdasarkan instruksi yang diberikan melalui Xelosgano AI.
+
+SteveAI dikembangkan sebagai AI Agent yang berorientasi pada tindakan di dalam dunia game, bukan sekadar chatbot yang memberikan jawaban teks.
+
 🧪 Kotensor (On-Device Training)
 
 - BPE Tokenizer Kustom: "GlosganoBPETokenizer" (1000+ token).
