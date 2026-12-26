@@ -44,6 +44,49 @@
 - Tools: "remember", "recall".
 - UI: Memory Viewer.
 
+🐧 Linux Sandbox — ARM Linux Environment
+
+Xelosgano AI menyediakan lingkungan Linux Sandbox yang memungkinkan pengguna menjalankan distribusi Linux ARM langsung dari perangkat Android melalui Root Chroot atau PRoot.
+
+Fitur utama:
+
+- Multiple Engine: pilihan mode Auto, PRoot, dan Root.
+- ARM Compatibility: dukungan ABI "armeabi-v7a".
+- Rootfs Manager: impor dan pengelolaan filesystem Linux melalui arsip ".tar" dan ".tar.gz".
+- Root Chroot: menjalankan lingkungan distribusi Linux menggunakan kernel host Android.
+- Storage Mount: opsi menghubungkan "/sdcard" ke lingkungan Linux.
+- DNS Management: indikator status DNS dan opsi Fix DNS.
+- Library Detection: pemeriksaan komponen seperti "libproot.so", loader, dan library pendukung.
+- Terminal Shell: menjalankan perintah Linux dan melihat output secara langsung.
+
+Distribusi yang telah diuji:
+
+- Alpine Linux v3.20 — ARM.
+- Ubuntu 24.04.5 LTS — ARM.
+
+🤖 AI Agent Linux
+
+Linux Sandbox dilengkapi AI Agent yang dapat menerima instruksi dalam bahasa alami dan menjalankan tugas melalui Terminal Shell.
+
+Kemampuan yang telah diperlihatkan:
+
+- Memahami instruksi pengguna dalam bahasa alami.
+- Membagi tugas menjadi beberapa langkah eksekusi.
+- Menjalankan perintah Linux secara bertahap.
+- Membaca dan menganalisis output perintah.
+- Memeriksa informasi sistem operasi melalui "/etc/os-release".
+- Mengidentifikasi arsitektur dan informasi CPU menggunakan "lscpu".
+- Memeriksa kapasitas penyimpanan menggunakan "df -h".
+- Menampilkan log proses dan status eksekusi.
+
+Contoh instruksi:
+
+"Cek versi OS Linux, arsitektur CPU, dan ruang disk."
+
+AI Agent akan menyusun langkah pemeriksaan, menjalankan perintah yang diperlukan, lalu menampilkan hasilnya di Terminal Shell.
+
+«Catatan: Ketersediaan fitur bergantung pada ABI perangkat, engine yang dipilih, komponen pendukung, izin akses, dan rootfs yang diimpor. Tidak semua distribusi atau perintah Linux dijamin kompatibel.»
+
 🎮 Game Studio
 
 - Buat game HTML5/JS/Canvas dengan AI.
