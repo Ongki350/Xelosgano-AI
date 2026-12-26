@@ -127,6 +127,20 @@ SteveAI mampu menghasilkan rumah dengan struktur fisik yang dibangun melalui tin
 
 Development Approach: Player-Like Building Behavior — meniru pola interaksi dan tindakan pemain Minecraft selama proses konstruksi.
 
+🐄 Entity Awareness & Animal Finding
+
+SteveAI memiliki kemampuan mengenali keberadaan entitas di dunia Minecraft dan membantu pemain menemukan target tertentu.
+
+Verified Capabilities:
+
+- 🐄 Animal Detection: Mengidentifikasi keberadaan hewan seperti sapi.
+- 📍 Entity Location Awareness: Mengetahui lokasi entitas di lingkungan permainan.
+- 💬 Location Guidance: Memberikan petunjuk lokasi melalui chat dalam game.
+- 🎯 Target Identification: Mengonfirmasi ketika entitas yang dicari telah ditemukan.
+- 🧭 Player Assistance: Membantu mengarahkan pemain menuju entitas yang dicari.
+
+Testing Evidence: Diuji pada Minecraft PE 0.9.0 Alpha Build 8. SteveAI berhasil membantu pemain menemukan sapi dan memberikan petunjuk lokasi melalui komunikasi dalam game.
+
 🧪 Kotensor (On-Device Training)
 
 - BPE Tokenizer Kustom: "GlosganoBPETokenizer" (1000+ token).
