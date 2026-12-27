@@ -133,6 +133,54 @@ SteveAI menerima perintah melalui Bridge dan melakukan pembangunan di dalam duni
 
 Status pengembangan: SteveAI 0.9.0 Alpha Build 8.
 
+🏛️ Minecraft PE 1.2.0 Bridge – SteveAI Integration
+
+Integrasi Xelosgano AI dengan Minecraft Pocket Edition 1.2.0 melalui Bridge Protocol. SteveAI dapat berinteraksi dengan dunia game melalui koneksi LAN, menerima instruksi pemain, menjalankan perintah, serta berkomunikasi melalui chat dalam game.
+
+Technical Implementation:
+
+- Minecraft PE Protocol 137.
+- RakNet v8 handshake.
+- AES-256-CFB8 encryption.
+- JWT authentication with ES384.
+- LAN connection support (default port: "19132").
+- Connection status, ping testing, and activity logs.
+- Player and entity status monitoring, including Entity ID (EID), position, nearby players, and mob count.
+
+SteveAI Controls:
+
+- Follow – mengikuti pemain.
+- Silent – menghentikan pergerakan.
+- Here – menuju lokasi pemain.
+- Guard – menjaga area.
+- Chop – interaksi penebangan.
+- Sword – kontrol interaksi menggunakan pedang.
+- Jump – melompat.
+- President – fitur interaksi Presiden.
+- Palace – membangun Istana Negara.
+- Home – kembali ke lokasi tertentu.
+- Speech – interaksi pidato.
+- Power – akses perintah khusus.
+
+AI Observer:
+
+- Observation and task execution loop dengan interval 2 detik.
+- Natural-language task input untuk memberikan instruksi kepada SteveAI.
+- Mendukung pemrosesan instruksi melalui Cloud AI.
+- Activity log untuk memantau proses komunikasi dan aktivitas Bridge.
+
+In-Game Interaction & Building:
+
+- SteveAI hadir sebagai karakter di dalam dunia Minecraft.
+- Mendukung interaksi melalui chat dalam game.
+- Dapat menjalankan skenario pembangunan Istana Negara.
+- Mendukung interaksi lingkungan dan koordinasi dengan karakter lain, seperti SteveWanitaAI.
+- Menampilkan respons percakapan sesuai aktivitas dan instruksi pemain.
+
+Command Interface:
+
+Pemain dapat mengirimkan perintah melalui kolom Chat / perintah, termasuk perintah Minecraft seperti "/fill" dan "/time", sesuai dengan izin dan konfigurasi game.
+
 🪓 SteveAI — Survival & Crafting Capabilities
 
 SteveAI tidak hanya menerima perintah, tetapi juga dapat melakukan interaksi langsung dengan lingkungan Minecraft.
