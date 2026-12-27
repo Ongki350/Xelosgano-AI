@@ -95,6 +95,7 @@ fun ChatToolsBottomSheet(
     onOpenGodotBridge: () -> Unit = {},
     onOpenMinecraftBridge: () -> Unit = {},
     onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenMinecraft120Bridge: () -> Unit = {},
     onOpenLinuxTerminal: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {}
@@ -263,6 +264,17 @@ fun ChatToolsBottomSheet(
                     onClick = {
                         onDismiss()
                         onOpenMinecraft090Bridge()
+                    }
+                )
+                ToolActionTile(
+                    icon = Icons.Default.SportsEsports,
+                    label = "MCPE 1.2.0",
+                    accent = CyberNeonPurple,
+                    enabled = true,
+                    testTag = "open_minecraft_120_bridge_tool_button",
+                    onClick = {
+                        onDismiss()
+                        onOpenMinecraft120Bridge()
                     }
                 )
                 ToolActionTile(

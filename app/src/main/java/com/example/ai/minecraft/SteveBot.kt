@@ -40,6 +40,7 @@ object SteveBot {
         object BuildWall : BotCommand("wall")
         object BuildHouse : BotCommand("house")
         data class BuildModernHouse(val variant: String = "modern") : BotCommand("modern_house")
+        data class BuildCustom(val blueprint: CustomBlueprint) : BotCommand("build_custom:${blueprint.name}")
         data class BuildBridge(val panjang: Int = 10, val lebar: Int = 2) : BotCommand("bridge ${panjang}x${lebar}")
         data class BuildFarm(val ukuran: Int = 5) : BotCommand("farm ${ukuran}x${ukuran}")
         data class Mine(val radius: Int = 3) : BotCommand("mine r=$radius")
@@ -257,6 +258,10 @@ object SteveBot {
         return enqueueCommand(BotCommand.BuildModernHouse())
     }
 
+    fun buildCustom(blueprint: CustomBlueprint): Boolean {
+        return enqueueCommand(BotCommand.BuildCustom(blueprint))
+    }
+
     fun buildBridge(panjang: Int = 10, lebar: Int = 2): Boolean {
         return enqueueCommand(BotCommand.BuildBridge(panjang.coerceAtLeast(1), lebar.coerceAtLeast(1)))
     }
@@ -312,7 +317,7 @@ object SteveBot {
     private fun priorityFor(cmd: BotCommand): Int = when (cmd) {
         is BotCommand.Stop, is BotCommand.CancelAll -> 100
         is BotCommand.Follow, is BotCommand.Goto -> 80
-        is BotCommand.BuildHouse, is BotCommand.BuildModernHouse, is BotCommand.BuildTower,
+        is BotCommand.BuildHouse, is BotCommand.BuildModernHouse, is BotCommand.BuildCustom, is BotCommand.BuildTower,
         is BotCommand.BuildWall, is BotCommand.BuildBridge, is BotCommand.BuildFarm -> 50
         is BotCommand.Mine, is BotCommand.ClearArea, is BotCommand.Destroy, is BotCommand.Jump -> 20
         is BotCommand.Chat -> 10
@@ -527,12 +532,14 @@ object SteveBot {
             // perintah yang TIDAK membatalkan tugas bertahap
             val lanjut = cmd is BotCommand.Jump || cmd is BotCommand.Chat ||
                 cmd is BotCommand.BuildHouse || cmd is BotCommand.BuildModernHouse ||
-                cmd is BotCommand.BuildBridge || cmd is BotCommand.BuildFarm ||
-                cmd is BotCommand.Mine || cmd is BotCommand.Goto || cmd is BotCommand.ClearArea
+                cmd is BotCommand.BuildCustom || cmd is BotCommand.BuildBridge ||
+                cmd is BotCommand.BuildFarm || cmd is BotCommand.Mine ||
+                cmd is BotCommand.Goto || cmd is BotCommand.ClearArea
             if (!lanjut) batalkanTugas()
             when (cmd) {
                 is BotCommand.BuildHouse -> mulaiRumah()
                 is BotCommand.BuildModernHouse -> mulaiRumahModern()
+                is BotCommand.BuildCustom -> mulaiCustom(cmd.blueprint)
                 is BotCommand.BuildBridge -> mulaiJembatan(cmd.panjang, cmd.lebar)
                 is BotCommand.BuildFarm -> mulaiPetak(cmd.ukuran)
                 is BotCommand.Mine -> mulaiTambang(cmd.radius)
@@ -895,6 +902,70 @@ object SteveBot {
         MinecraftBridgeRepository.addLog(statusMessage)
     }
 
+    private fun mulaiCustom(bp: CustomBlueprint) {
+        if (tugas.isNotEmpty()) {
+            MinecraftBridgeRepository.addLog("Info: masih mengerjakan tugas lain ($activeCommandLabel)")
+            MinecraftBridgeRepository.updateResponse("Info: masih mengerjakan tugas lain")
+            return
+        }
+        isFollowing = false
+        isJumping = false
+        val refKaki = syncGroundAndEyeFromReference()
+        val parsedOrigin = CustomBlueprintParser.parseOriginCoords(bp.origin)
+        val bx: Int
+        val kaki: Int
+        val bz: Int
+        if (parsedOrigin != null) {
+            bx = parsedOrigin.first
+            kaki = parsedOrigin.second
+            bz = parsedOrigin.third
+        } else {
+            val (ax, az) = arahMenujuPemainAtauYaw()
+            // Di belakang bot, menghadap pemain (pola mulaiRumah)
+            val ux = -ax
+            val uz = -az
+            bx = floor(posX).toInt() + 4 * ux
+            bz = floor(posZ).toInt() + 4 * uz
+            kaki = refKaki
+        }
+
+        val daftarLangkah = bp.steps.map { step ->
+            val blok = Blok(bx + step.dx, kaki + step.dy, bz + step.dz)
+            val sandaran = Blok(blok.x, blok.y - 1, blok.z)
+            val berdiri = Titik(blok.x + 2.0f, blok.z + 2.0f)
+            Langkah(
+                berdiri = berdiri,
+                blok = blok,
+                sandaran = sandaran,
+                sisi = step.face,
+                bahan = step.item
+            )
+        }
+
+        var di = Titik(posX, posZ)
+        for (l in daftarLangkah) {
+            if (l.berdiri != di) {
+                tugas.add(Tugas.Jalan(l.berdiri))
+                di = l.berdiri
+            }
+            tugas.add(Tugas.Pasang(l))
+        }
+
+        jumlahPasang = 0
+        totalPasangTarget = bp.steps.size
+        waktuTugasMs = System.currentTimeMillis() + JEDA_MS
+        activeCommandLabel = "build_custom:${bp.name}"
+        statusMessage = "Membangun custom ${bp.name} (${bp.steps.size} blok)"
+        MinecraftBridgeRepository.updateProgress(
+            task = "custom:${bp.name}",
+            current = 0,
+            total = bp.steps.size,
+            message = "🏗️ ${bp.name} 0/${bp.steps.size}"
+        )
+        MinecraftBridgeRepository.updateResponse("OK: $statusMessage")
+        MinecraftBridgeRepository.addLog("Custom build dimulai: ${bp.name} — ${bp.steps.size} blok, origin=${bp.origin}")
+    }
+
     private fun arahMenujuPemainAtauYaw(): Pair<Int, Int> {
         val pemain = resolveFollowTarget()
         if (pemain != null) {
@@ -1140,8 +1211,9 @@ object SteveBot {
                 val finishedLabel = activeCommandLabel
                 activeCommandLabel = "idle"
                 totalPasangTarget = 0
-                statusMessage = when (finishedLabel) {
-                    "modern_house" -> "Rumah modern selesai"
+                statusMessage = when {
+                    finishedLabel == "modern_house" -> "Rumah modern selesai"
+                    finishedLabel.startsWith("build_custom:") -> "Custom build ${finishedLabel.removePrefix("build_custom:")} selesai"
                     else -> "Pekerjaan $finishedLabel selesai"
                 }
                 MinecraftBridgeRepository.clearProgress()
@@ -1216,19 +1288,26 @@ object SteveBot {
         jumlahPasang++
         val total = totalPasangTarget.coerceAtLeast(1)
         val label = activeCommandLabel
-        statusMessage = when (label) {
-            "bridge" -> "Membangun jembatan $jumlahPasang/$total"
-            "farm" -> "Membuat petak kebun $jumlahPasang/$total"
-            "house" -> "Membangun rumah $jumlahPasang/$total"
-            "modern_house" -> "Membangun modern_house $jumlahPasang/$total"
+        statusMessage = when {
+            label == "bridge" -> "Membangun jembatan $jumlahPasang/$total"
+            label == "farm" -> "Membuat petak kebun $jumlahPasang/$total"
+            label == "house" -> "Membangun rumah $jumlahPasang/$total"
+            label == "modern_house" -> "Membangun modern_house $jumlahPasang/$total"
+            label.startsWith("build_custom:") -> "Membangun custom ${label.removePrefix("build_custom:")} $jumlahPasang/$total"
             else -> "$label $jumlahPasang/$total"
+        }
+        val progressMsg = if (label.startsWith("build_custom:")) {
+            val bpName = label.removePrefix("build_custom:")
+            "${emojiFor(label)} $bpName $jumlahPasang/$total"
+        } else {
+            "${emojiFor(label)} $label $jumlahPasang/$total"
         }
         MinecraftBridgeRepository.addLog(statusMessage)
         MinecraftBridgeRepository.updateProgress(
-            task = label,
+            task = if (label.startsWith("build_custom:")) "custom:${label.removePrefix("build_custom:")}" else label,
             current = jumlahPasang,
             total = total,
-            message = "${emojiFor(label)} $label $jumlahPasang/$total"
+            message = progressMsg
         )
     }
 
@@ -1256,17 +1335,21 @@ object SteveBot {
         )
     }
 
-    private fun emojiFor(task: String): String = when (task.lowercase()) {
-        "bridge" -> "🌉"
-        "farm" -> "🌾"
-        "mine" -> "⛏️"
-        "goto" -> "🚶"
-        "clear" -> "🧹"
-        "house" -> "🏠"
-        "modern_house" -> "🏠"
-        "tower" -> "🗼"
-        "wall" -> "🧱"
-        else -> "🔨"
+    private fun emojiFor(task: String): String {
+        val lower = task.lowercase()
+        if (lower.startsWith("build_custom") || lower.startsWith("custom:")) return "🏗️"
+        return when (lower) {
+            "bridge" -> "🌉"
+            "farm" -> "🌾"
+            "mine" -> "⛏️"
+            "goto" -> "🚶"
+            "clear" -> "🧹"
+            "house" -> "🏠"
+            "modern_house" -> "🏠"
+            "tower" -> "🗼"
+            "wall" -> "🧱"
+            else -> "🔨"
+        }
     }
 
     private fun placeCobblestone(x: Int, y: Int, z: Int): Boolean {

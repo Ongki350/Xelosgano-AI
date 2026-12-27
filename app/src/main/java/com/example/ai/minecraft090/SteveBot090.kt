@@ -1,5 +1,7 @@
 package com.example.ai.minecraft090
 
+import com.example.ai.minecraft.CustomBlueprint
+import com.example.ai.minecraft.CustomBlueprintParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -26,7 +28,8 @@ data class Langkah090(
     val blok: Blok090,
     val sandaran: Blok090,
     val sisi: Int,
-    val bahan: Int
+    val bahan: Int,
+    val meta: Int = 0
 )
 
 /**
@@ -261,6 +264,8 @@ object SteveBot090 {
         object Tower : BotCommand("tower")
         object Wall : BotCommand("wall")
         object House : BotCommand("house")
+        object BuildModernHouse090 : BotCommand("modern_house")
+        data class BuildCustom090(val blueprint: CustomBlueprint) : BotCommand("build_custom:${blueprint.name}")
         object Destroy : BotCommand("destroy")
         object Stop : BotCommand("stop")
         data class Chat(val message: String) : BotCommand("chat: $message")
@@ -303,7 +308,9 @@ object SteveBot090 {
     @Volatile private var statusMessage: String = "Belum terhubung"
     @Volatile private var waktuTugasMs: Long = 0L
     @Volatile private var jumlahPasang: Int = 0
+    @Volatile private var totalPasangTarget: Int = 0
     @Volatile private var rumah: Rumah090? = null
+    @Volatile private var rumahModern: RumahModern090? = null
 
     private var receiveThread: Thread? = null
     private var physicsThread: Thread? = null
@@ -334,6 +341,7 @@ object SteveBot090 {
         antrean.clear()
         tugas.clear()
         rumah = null
+        rumahModern = null
         Minecraft090Repository.updateRumah("belum ada")
         isFollowing = false
         isJumping = false
@@ -397,6 +405,8 @@ object SteveBot090 {
     fun tower(): Boolean = enqueue(BotCommand.Tower)
     fun wall(): Boolean = enqueue(BotCommand.Wall)
     fun house(): Boolean = enqueue(BotCommand.House)
+    fun buildModernHouse(): Boolean = enqueue(BotCommand.BuildModernHouse090)
+    fun buildCustom(blueprint: CustomBlueprint): Boolean = enqueue(BotCommand.BuildCustom090(blueprint))
     fun destroy(): Boolean = enqueue(BotCommand.Destroy)
     fun stop(): Boolean = enqueue(BotCommand.Stop)
     fun sendChat(message: String): Boolean = enqueue(BotCommand.Chat(message.trim()))
@@ -588,7 +598,11 @@ object SteveBot090 {
     private fun processQueuedCommands() {
         var cmd = antrean.poll()
         while (cmd != null) {
-            val lanjut = cmd is BotCommand.Jump || cmd is BotCommand.Chat || cmd is BotCommand.House
+            val lanjut = cmd is BotCommand.Jump ||
+                cmd is BotCommand.Chat ||
+                cmd is BotCommand.House ||
+                cmd is BotCommand.BuildModernHouse090 ||
+                cmd is BotCommand.BuildCustom090
             if (!lanjut) batalkanTugas()
             when (cmd) {
                 is BotCommand.Follow -> {
@@ -618,6 +632,8 @@ object SteveBot090 {
                     executeWall()
                 }
                 is BotCommand.House -> mulaiRumah()
+                is BotCommand.BuildModernHouse090 -> mulaiRumahModern()
+                is BotCommand.BuildCustom090 -> mulaiCustom(cmd.blueprint)
                 is BotCommand.Destroy -> {
                     activeCommandLabel = "destroy"
                     executeDestroy()
@@ -767,10 +783,147 @@ object SteveBot090 {
         susun(r, bongkar = false)
 
         jumlahPasang = 0
+        totalPasangTarget = r.langkah.size
         waktuTugasMs = System.currentTimeMillis() + JEDA_MS
         activeCommandLabel = "house"
         statusMessage = "Rumah 4x4 dibangun dalam ${JEDA_MS / 1000} detik"
         Minecraft090Repository.updateRumah("membangun (0/${r.langkah.size})")
+        Minecraft090Repository.updateResponse("OK: $statusMessage")
+        Minecraft090Repository.addLog(statusMessage)
+    }
+
+    private fun mulaiRumahModern() {
+        if (tugas.isNotEmpty()) {
+            Minecraft090Repository.updateResponse("Info: masih mengerjakan rumah")
+            return
+        }
+        val pemain = resolveFollowTarget()
+        if (pemain == null) {
+            statusMessage = "Belum melihat pemain"
+            Minecraft090Repository.updateResponse("Info: $statusMessage, gerakkan pemainmu sedikit")
+            Minecraft090Repository.addLog(statusMessage, isError = true)
+            return
+        }
+        isFollowing = false
+        isJumping = false
+        val pecahan = pemain.y - floor(pemain.y)
+        val setinggiMata = pecahan > 0.5f && pecahan < 0.75f
+        val kaki = if (setinggiMata) (pemain.y - 1.62f).roundToInt() else pemain.y.roundToInt()
+        tambahMata = if (setinggiMata) 0f else 1.62f
+        tanahY = pemain.y
+        posY = tanahY
+        baseGroundY = tanahY
+
+        var ux = 0
+        var uz = 0
+        if (abs(posX - pemain.x) > abs(posZ - pemain.z)) {
+            ux = if (posX > pemain.x) 1 else -1
+        } else {
+            uz = if (posZ > pemain.z) 1 else -1
+        }
+        val bx = floor(posX).toInt() + 4 * ux
+        val bz = floor(posZ).toInt() + 4 * uz
+        val rm = RumahModern090(bx, kaki, bz, -ux, -uz)
+        rumahModern = rm
+        susunLangkah(rm.langkah, rm.keluar, bongkar = false, rute = rm::rute)
+
+        jumlahPasang = 0
+        totalPasangTarget = rm.langkah.size
+        waktuTugasMs = System.currentTimeMillis() + JEDA_MS
+        activeCommandLabel = "modern_house"
+        val logMsg = "Custom build dimulai: rumah_modern_putih — ${rm.langkah.size} blok, item: 155:0/1/2 + 20 + 98 + 50 + 89"
+        statusMessage = "${emojiFor(activeCommandLabel)} Rumah modern putih 5x5 dimulai (${rm.langkah.size} blok)"
+        Minecraft090Repository.updateRumah("modern (0/${rm.langkah.size})")
+        Minecraft090Repository.updateResponse("OK: $statusMessage")
+        Minecraft090Repository.addLog(logMsg)
+    }
+
+    private fun mulaiCustom(bp: CustomBlueprint) {
+        if (tugas.isNotEmpty()) {
+            val msg = "Info: masih mengerjakan tugas lain"
+            Minecraft090Repository.updateResponse(msg)
+            Minecraft090Repository.addLog(msg)
+            return
+        }
+        isFollowing = false
+        isJumping = false
+
+        val pemain = resolveFollowTarget()
+        val kakiDefault: Int
+        if (pemain != null) {
+            val pecahan = pemain.y - floor(pemain.y)
+            val setinggiMata = pecahan > 0.5f && pecahan < 0.75f
+            kakiDefault = if (setinggiMata) (pemain.y - 1.62f).roundToInt() else pemain.y.roundToInt()
+            tambahMata = if (setinggiMata) 0f else 1.62f
+            tanahY = pemain.y
+            posY = tanahY
+            baseGroundY = tanahY
+        } else {
+            kakiDefault = feetY()
+            tanahY = posY
+            baseGroundY = posY
+        }
+
+        val parsedOrigin = CustomBlueprintParser.parseOriginCoords(bp.origin)
+        val bx: Int
+        val kaki: Int
+        val bz: Int
+        if (parsedOrigin != null) {
+            bx = parsedOrigin.first
+            kaki = parsedOrigin.second
+            bz = parsedOrigin.third
+        } else {
+            var ux = 0
+            var uz = 0
+            if (pemain != null) {
+                if (abs(posX - pemain.x) > abs(posZ - pemain.z)) {
+                    ux = if (posX > pemain.x) 1 else -1
+                } else {
+                    uz = if (posZ > pemain.z) 1 else -1
+                }
+            } else {
+                val rad = yaw * (PI / 180.0)
+                val fx = -sin(rad)
+                val fz = cos(rad)
+                if (abs(fx) >= abs(fz)) {
+                    ux = if (fx >= 0) -1 else 1
+                } else {
+                    uz = if (fz >= 0) -1 else 1
+                }
+            }
+            bx = floor(posX).toInt() + 4 * ux
+            kaki = kakiDefault
+            bz = floor(posZ).toInt() + 4 * uz
+        }
+
+        val daftarLangkah = bp.steps.map { step ->
+            val blok = Blok090(bx + step.dx, kaki + step.dy, bz + step.dz)
+            val tinggi = if (step.dy > 3) Minecraft090Packet.TERBANG else 0f
+            Langkah090(
+                berdiri = Titik090(blok.x + 2.0f, blok.z + 2.0f, tinggi),
+                blok = blok,
+                sandaran = Blok090(blok.x, blok.y - 1, blok.z),
+                sisi = step.face,
+                bahan = step.item,
+                meta = step.meta
+            )
+        }
+
+        var di = Titik090(posX, posZ)
+        for (l in daftarLangkah) {
+            if (l.berdiri != di) {
+                tugas.add(Tugas.Jalan(l.berdiri))
+                di = l.berdiri
+            }
+            tugas.add(Tugas.Pasang(l))
+        }
+
+        jumlahPasang = 0
+        totalPasangTarget = daftarLangkah.size
+        waktuTugasMs = System.currentTimeMillis() + JEDA_MS
+        activeCommandLabel = "build_custom:${bp.name}"
+        statusMessage = "Custom build dimulai: ${bp.name} — ${bp.steps.size} blok, origin=${bp.origin}"
+        Minecraft090Repository.updateRumah("custom:${bp.name} (0/${daftarLangkah.size})")
         Minecraft090Repository.updateResponse("OK: $statusMessage")
         Minecraft090Repository.addLog(statusMessage)
     }
@@ -783,41 +936,56 @@ object SteveBot090 {
             return
         }
         val r = rumah
-        val blokRumah = r?.langkah?.map { it.blok }?.filter { b ->
+        val rm = if (r == null) rumahModern else null
+        val blokTarget = (r?.langkah ?: rm?.langkah)?.map { it.blok }?.filter { b ->
             placedBlocks.any { it.x == b.x && it.y == b.y && it.z == b.z }
         }.orEmpty()
-        val blokSet = blokRumah.toSet()
+        val blokSet = blokTarget.toSet()
         val toDestroy = placedBlocks.toList().asReversed().filter { Blok090(it.x, it.y, it.z) !in blokSet }
         placedBlocks.removeAll(toDestroy.toSet())
         for (coord in toDestroy) {
             client.sendReliableOrdered(Minecraft090Packet.encodeSwingArm(entityId))
             client.sendReliableOrdered(Minecraft090Packet.encodeDestroyBlock(entityId, coord.x, coord.y, coord.z))
         }
-        if (r != null && blokRumah.isNotEmpty()) {
+        if (r != null && blokTarget.isNotEmpty()) {
             susun(r, bongkar = true)
             jumlahPasang = 0
             waktuTugasMs = System.currentTimeMillis() + JEDA_MS
-            Minecraft090Repository.updateRumah("membongkar (${blokRumah.size} blok)")
+            Minecraft090Repository.updateRumah("membongkar (${blokTarget.size} blok)")
+        } else if (rm != null && blokTarget.isNotEmpty()) {
+            susunLangkah(rm.langkah, rm.keluar, bongkar = true, rute = rm::rute)
+            jumlahPasang = 0
+            waktuTugasMs = System.currentTimeMillis() + JEDA_MS
+            Minecraft090Repository.updateRumah("membongkar (${blokTarget.size} blok)")
         }
-        statusMessage = "Menghancurkan ${toDestroy.size + blokRumah.size} blok bangunan"
+        statusMessage = "Menghancurkan ${toDestroy.size + blokTarget.size} blok bangunan"
         Minecraft090Repository.updateResponse("OK: $statusMessage")
         Minecraft090Repository.addLog(statusMessage)
     }
 
     /** Susun antrean tugas rumah: bongkar=false (bangun) atau bongkar=true (susun(True) terbalik). */
     private fun susun(r: Rumah090, bongkar: Boolean) {
+        susunLangkah(r.langkah, r.depan, bongkar = bongkar, rute = r::rute)
+    }
+
+    private fun susunLangkah(
+        langkah: List<Langkah090>,
+        akhir: Titik090,
+        bongkar: Boolean,
+        rute: (Titik090, Titik090) -> List<Titik090>
+    ) {
         var di = Titik090(posX, posZ)
         // saat membongkar, hanya blok yang benar-benar sudah dipasang (penting kalau di-Stop di tengah)
         val daftar = if (bongkar) {
-            r.langkah.asReversed().filter { l ->
+            langkah.asReversed().filter { l ->
                 placedBlocks.any { it.x == l.blok.x && it.y == l.blok.y && it.z == l.blok.z }
             }
         } else {
-            r.langkah
+            langkah
         }
         for (l in daftar) {
             if (l.berdiri != di) {
-                r.rute(di, l.berdiri).forEach { tugas.add(Tugas.Jalan(it)) }
+                rute(di, l.berdiri).forEach { tugas.add(Tugas.Jalan(it)) }
                 di = l.berdiri
             }
             if (bongkar) {
@@ -826,12 +994,13 @@ object SteveBot090 {
                 tugas.add(Tugas.Pasang(l))
             }
         }
-        r.rute(di, r.depan).forEach { tugas.add(Tugas.Jalan(it)) }
+        rute(di, akhir).forEach { tugas.add(Tugas.Jalan(it)) }
     }
 
     private fun batalkanTugas() {
         if (tugas.isEmpty()) return
         tugas.clear()
+        totalPasangTarget = 0
         posY = tanahY
         baseGroundY = tanahY
         client.sendReliableOrdered(
@@ -861,11 +1030,27 @@ object SteveBot090 {
                 activeCommandLabel = "idle"
                 if (finished == "house") {
                     Minecraft090Repository.updateRumah("selesai (${rumah?.langkah?.size ?: 0} blok)")
+                    statusMessage = "Pekerjaan rumah selesai"
+                } else if (finished == "modern_house") {
+                    val total = if (totalPasangTarget > 0) totalPasangTarget else (rumahModern?.langkah?.size ?: jumlahPasang)
+                    Minecraft090Repository.updateRumah("modern selesai ($total blok)")
+                    statusMessage = "${emojiFor(finished)} Rumah modern 0.9.0 selesai ($total blok)"
+                    totalPasangTarget = 0
+                } else if (finished.startsWith("build_custom:")) {
+                    val customName = finished.removePrefix("build_custom:")
+                    val total = if (totalPasangTarget > 0) totalPasangTarget else jumlahPasang
+                    Minecraft090Repository.updateRumah("custom:$customName ($jumlahPasang/$total)")
+                    statusMessage = "Custom build $customName selesai ($jumlahPasang/$total blok)"
+                    totalPasangTarget = 0
                 } else if (finished == "destroy") {
                     Minecraft090Repository.updateRumah("belum ada")
                     rumah = null
+                    rumahModern = null
+                    totalPasangTarget = 0
+                    statusMessage = "Pekerjaan rumah selesai"
+                } else {
+                    statusMessage = "Pekerjaan rumah selesai"
                 }
-                statusMessage = "Pekerjaan rumah selesai"
                 Minecraft090Repository.addLog(statusMessage)
             }
         }
@@ -915,12 +1100,25 @@ object SteveBot090 {
         placeBlock(
             tx = l.blok.x, ty = l.blok.y, tz = l.blok.z,
             sx = l.sandaran.x, sy = l.sandaran.y, sz = l.sandaran.z,
-            face = l.sisi, item = l.bahan
+            face = l.sisi, item = l.bahan, meta = l.meta
         )
         jumlahPasang++
-        val total = rumah?.langkah?.size ?: 0
-        statusMessage = "Membangun rumah 0.9.0 $jumlahPasang/$total"
-        Minecraft090Repository.updateRumah("membangun ($jumlahPasang/$total)")
+        if (activeCommandLabel == "modern_house") {
+            val total = if (totalPasangTarget > 0) totalPasangTarget else (rumahModern?.langkah?.size ?: jumlahPasang)
+            statusMessage = "Membangun rumah modern 0.9.0 (Quartz) $jumlahPasang/$total"
+            Minecraft090Repository.updateRumah("modern ($jumlahPasang/$total)")
+            Minecraft090Repository.addLog(statusMessage)
+        } else if (activeCommandLabel.startsWith("build_custom:")) {
+            val customName = activeCommandLabel.removePrefix("build_custom:")
+            val total = if (totalPasangTarget > 0) totalPasangTarget else jumlahPasang
+            statusMessage = "Membangun custom $customName $jumlahPasang/$total"
+            Minecraft090Repository.updateRumah("custom:$customName ($jumlahPasang/$total)")
+            Minecraft090Repository.addLog(statusMessage)
+        } else {
+            val total = rumah?.langkah?.size ?: 0
+            statusMessage = "Membangun rumah 0.9.0 $jumlahPasang/$total"
+            Minecraft090Repository.updateRumah("membangun ($jumlahPasang/$total)")
+        }
     }
 
     private fun hancurkan(blok: Blok090) {
@@ -935,23 +1133,24 @@ object SteveBot090 {
     private fun placeBlock(
         tx: Int, ty: Int, tz: Int,
         sx: Int, sy: Int, sz: Int,
-        face: Int, item: Int
+        face: Int, item: Int, meta: Int = 0
     ): Boolean {
         val clampedY = ty.coerceIn(1, 127)
+        val safeMeta = meta.coerceIn(0, 15)
         client.sendReliableOrdered(Minecraft090Packet.encodeSwingArm(entityId))
         client.sendReliableOrdered(
-            Minecraft090Packet.encodeUseItem(entityId, item, 0, Minecraft090Packet.SLOT)
+            Minecraft090Packet.encodeUseItem(entityId, item, safeMeta, Minecraft090Packet.SLOT)
         )
         val sent = client.sendReliableOrdered(
             Minecraft090Packet.encodePlaceBlock(
                 x = sx, y = sy, z = sz,
-                face = face, item = item, meta = 0,
+                face = face, item = item, meta = safeMeta,
                 entityId = entityId,
                 hitX = 0.5f, hitY = 0.5f, hitZ = 0.5f,
                 botX = posX, botY = posY, botZ = posZ
             )
         )
-        placedBlocks.add(PlacedBlock090(tx, clampedY, tz, item))
+        placedBlocks.add(PlacedBlock090(tx, clampedY, tz, item, safeMeta))
         return sent
     }
 
@@ -1015,6 +1214,14 @@ object SteveBot090 {
 
     private fun publishState() {
         Minecraft090Repository.updateState(buildState())
+    }
+
+    private fun emojiFor(label: String): String = when {
+        label == "modern_house" -> "🏡"
+        label == "house" -> "🏠"
+        label.startsWith("build_custom:") -> "🏗️"
+        label == "destroy" -> "💥"
+        else -> "🤖"
     }
 
     private fun fmt(v: Float): String = String.format(Locale.US, "%.1f", v)

@@ -18,7 +18,7 @@ object MinecraftObserver {
     private const val TAG = "MinecraftObserver"
 
     private val SYSTEM_PROMPT = """
-Kamu mengontrol SteveAI di Minecraft PE 0.6.1. State: pos, pemain, bangunan. Perintah: follow, jump, tower, wall, house, modern_house, bridge, farm, mine, goto, clear, cancel_all, destroy, stop.
+Kamu mengontrol SteveAI di Minecraft PE 0.6.1. State: pos, pemain, bangunan. Perintah: follow, jump, tower, wall, house, modern_house, bridge, farm, mine, goto, clear, cancel_all, destroy, build_custom, stop.
 Balas HANYA dengan SATU objek JSON valid (tanpa teks tambahan di luar JSON):
 - {"action":"follow","player":"","reason":"mengikuti pemain terdekat"}
 - {"action":"jump","reason":"melompat"}
@@ -36,9 +36,12 @@ Balas HANYA dengan SATU objek JSON valid (tanpa teks tambahan di luar JSON):
 - {"action":"stop","reason":"diam"}
 - {"action":"done","completed":true,"reason":"[DONE] tugas selesai"}
 
+${CustomBlueprintParser.describeForPrompt()}
+
 Aturan:
-1. Pilih aksi sesuai tugas user dan state SteveAI terbaru.
-2. Jika tugas sudah selesai, kirim {"action":"done","completed":true,"reason":"[DONE] tugas selesai"}.
+1. Gunakan build_custom HANYA kalau user minta bangunan di luar preset (rumah/modern_house/tower/wall/bridge/farm/mine/clear). Kalau user minta preset, pakai action preset tersebut.
+2. Pilih aksi sesuai tugas user dan state SteveAI terbaru.
+3. Jika tugas sudah selesai, kirim {"action":"done","completed":true,"reason":"[DONE] tugas selesai"}.
 """.trimIndent()
 
     suspend fun runObserverLoop(
@@ -121,12 +124,29 @@ Aturan:
                         )
                         "cancel_all" -> SteveBot.cancelAll()
                         "destroy" -> SteveBot.destroy()
+                        "build_custom", "custom", "custom_build", "buildcustom" -> {
+                            val bp = CustomBlueprintParser.parse(obj ?: JSONObject()) { warn ->
+                                MinecraftBridgeRepository.addLog(warn)
+                            }
+                            if (bp != null) {
+                                SteveBot.buildCustom(bp)
+                                MinecraftBridgeRepository.updateResponse("OK: custom build ${bp.name} (${bp.steps.size} blok)")
+                                MinecraftBridgeRepository.addLog("AI → build_custom: ${bp.name} (${bp.steps.size} blok)")
+                            } else {
+                                val warn = "build_custom JSON tidak valid atau > 200 langkah — fallback ke stop"
+                                MinecraftBridgeRepository.updateResponse(warn)
+                                MinecraftBridgeRepository.addLog(warn, isError = true)
+                                SteveBot.stop()
+                            }
+                        }
                         "stop" -> SteveBot.stop()
                         "done" -> SteveBot.stop()
                         else -> SteveBot.stop()
                     }
-                    MinecraftBridgeRepository.updateResponse(reason.ifBlank { "OK: $action" })
-                    MinecraftBridgeRepository.addLog("AI → $action: $reason")
+                    if (action !in setOf("build_custom", "custom", "custom_build", "buildcustom")) {
+                        MinecraftBridgeRepository.updateResponse(reason.ifBlank { "OK: $action" })
+                        MinecraftBridgeRepository.addLog("AI → $action: $reason")
+                    }
 
                     if (doneMarker || action == "done") {
                         MinecraftBridgeRepository.addLog("AI Observer selesai ([DONE])")

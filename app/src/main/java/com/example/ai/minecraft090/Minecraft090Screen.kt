@@ -27,10 +27,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HolidayVillage
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -58,6 +61,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -89,6 +93,7 @@ import com.example.ai.CyberNeonCyan
 import com.example.ai.CyberNeonGreen
 import com.example.ai.CyberNeonMagenta
 import com.example.ai.CyberNeonPurple
+import com.example.ai.minecraft.CustomBlueprintParser
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -115,6 +120,13 @@ fun Minecraft090Screen(
     var targetPlayerInput by rememberSaveable { mutableStateOf("") }
     var taskInput by rememberSaveable { mutableStateOf(savedTask) }
     var useCloudAi by rememberSaveable { mutableStateOf(false) }
+
+    var showCustomDialog by rememberSaveable { mutableStateOf(false) }
+    var customBuildName by rememberSaveable { mutableStateOf("menara_custom") }
+    var customBuildJson by rememberSaveable {
+        mutableStateOf("""[{"dx":0,"dy":0,"dz":0,"item":4,"face":1},{"dx":0,"dy":1,"dz":0,"item":4,"face":1}]""")
+    }
+    var customBuildError by remember { mutableStateOf<String?>(null) }
 
     var isTestingConn by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
@@ -497,6 +509,17 @@ fun Minecraft090Screen(
                     }
 
                     Action090Button(
+                        label = "Modern",
+                        icon = Icons.Default.HolidayVillage,
+                        accent = CyberNeonAmber,
+                        testTag = "mc090_btn_modern_house",
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        stopObserver()
+                        SteveBot090.buildModernHouse()
+                    }
+
+                    Action090Button(
                         label = "Destroy",
                         icon = Icons.Default.Delete,
                         accent = CyberNeonMagenta,
@@ -505,15 +528,30 @@ fun Minecraft090Screen(
                     ) { SteveBot090.destroy() }
                 }
 
-                Action090Button(
-                    label = "Stop",
-                    icon = Icons.Default.Stop,
-                    accent = Color(0xFFFF758F),
-                    testTag = "mc090_btn_stop",
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    stopObserver()
-                    SteveBot090.stop()
+                    Action090Button(
+                        label = "Custom",
+                        icon = Icons.Default.Construction,
+                        accent = CyberNeonPurple,
+                        testTag = "mc090_btn_custom",
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        customBuildError = null
+                        showCustomDialog = true
+                    }
+                    Action090Button(
+                        label = "Stop",
+                        icon = Icons.Default.Stop,
+                        accent = Color(0xFFFF758F),
+                        testTag = "mc090_btn_stop",
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        stopObserver()
+                        SteveBot090.stop()
+                    }
                 }
             }
 
@@ -683,6 +721,96 @@ fun Minecraft090Screen(
                 }
             }
         }
+    }
+
+    if (showCustomDialog) {
+        AlertDialog(
+            onDismissRequest = { showCustomDialog = false },
+            containerColor = CyberCardBg,
+            title = {
+                Text(
+                    text = "Custom Build 0.9.0 (JSON)",
+                    color = CyberNeonPurple,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Masukkan nama dan JSON daftar blok (dx, dy, dz, item, face) — maks ${CustomBlueprintParser.MAX_STEPS} blok.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                    OutlinedTextField(
+                        value = customBuildName,
+                        onValueChange = { customBuildName = it },
+                        label = { Text("Nama bangunan") },
+                        singleLine = true,
+                        colors = field090Colors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mc090_custom_name_input")
+                    )
+                    OutlinedTextField(
+                        value = customBuildJson,
+                        onValueChange = {
+                            customBuildJson = it
+                            customBuildError = null
+                        },
+                        label = { Text("JSON steps / build_custom") },
+                        minLines = 4,
+                        maxLines = 7,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        colors = field090Colors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mc090_custom_json_input")
+                    )
+                    customBuildError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFF758F)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val bp = CustomBlueprintParser.parseManualInput(
+                            nameInput = customBuildName,
+                            jsonText = customBuildJson
+                        ) { warn ->
+                            Minecraft090Repository.addLog(warn)
+                        }
+                        if (bp == null) {
+                            customBuildError = "JSON tidak valid, kosong, atau > ${CustomBlueprintParser.MAX_STEPS} blok."
+                        } else {
+                            customBuildError = null
+                            showCustomDialog = false
+                            stopObserver()
+                            SteveBot090.buildCustom(bp)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyberNeonPurple,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("mc090_custom_confirm_button")
+                ) {
+                    Text("Bangun", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showCustomDialog = false },
+                    modifier = Modifier.testTag("mc090_custom_cancel_button")
+                ) {
+                    Text("Batal", color = Color.White.copy(alpha = 0.8f))
+                }
+            }
+        )
     }
 }
 

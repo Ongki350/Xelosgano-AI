@@ -29,6 +29,7 @@ object LinuxBridge {
     private const val LIB_PROOT_LOADER = "libproot-loader.so"
     private const val LIB_PROOT_LOADER32 = "libproot-loader32.so"
     private const val LIB_TALLOC = "libtalloc.so"
+    private const val CHROOT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     private val ANSI_ESCAPE_REGEX = Regex("""\u001B\[[0-9;]*[A-Za-z]""")
     private val DANGEROUS_HOST_PATTERNS = listOf(
@@ -395,16 +396,49 @@ object LinuxBridge {
             )
         }
         val cmd = """
-            if command -v apk >/dev/null 2>&1; then
-                apk add --no-cache $cleanPkg
-            elif command -v apt-get >/dev/null 2>&1; then
-                DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y $cleanPkg
-            elif command -v pacman >/dev/null 2>&1; then
-                pacman -Sy --noconfirm $cleanPkg
-            else
-                echo "Error: package manager (apk/apt-get/pacman) tidak ditemukan." >&2
-                exit 127
+            export PATH="$CHROOT_PATH${'$'}{PATH:+:${'$'}PATH}"
+            DISTRO_ID=""
+            if [ -r /etc/os-release ]; then
+                DISTRO_ID="${'$'}(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d "\"'" | tr '[:upper:]' '[:lower:]')"
             fi
+            case "${'$'}DISTRO_ID" in
+                alpine)
+                    if [ -x /sbin/apk ]; then
+                        /sbin/apk add --no-cache $cleanPkg
+                    else
+                        apk add --no-cache $cleanPkg
+                    fi
+                    RC=${'$'}?
+                    ;;
+                debian|ubuntu|kali|raspbian|linuxmint)
+                    DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y $cleanPkg
+                    RC=${'$'}?
+                    ;;
+                arch|manjaro|endeavouros)
+                    pacman -Sy --noconfirm $cleanPkg
+                    RC=${'$'}?
+                    ;;
+                *)
+                    if [ -x /sbin/apk ]; then
+                        /sbin/apk add --no-cache $cleanPkg
+                        RC=${'$'}?
+                    elif [ -x /usr/bin/apt-get ]; then
+                        DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y $cleanPkg
+                        RC=${'$'}?
+                    elif [ -x /usr/bin/pacman ]; then
+                        pacman -Sy --noconfirm $cleanPkg
+                        RC=${'$'}?
+                    else
+                        echo "Error: package manager tidak ditemukan (distro='${'$'}DISTRO_ID', PATH=${'$'}PATH)." >&2
+                        RC=127
+                    fi
+                    ;;
+            esac
+            if [ "${'$'}RC" -eq 127 ]; then
+                echo "Debug install_pkg: exit=127 distro='${'$'}DISTRO_ID' PATH=${'$'}PATH apk_exec=${'$'}([ -x /sbin/apk ] && echo yes || echo no)" >&2
+                ls -l /sbin/apk 2>&1 || true
+            fi
+            exit "${'$'}RC"
         """.trimIndent()
         return executeCommand(context, cmd, preferredMode, timeoutSec = 300L)
     }
@@ -455,9 +489,9 @@ object LinuxBridge {
             "/usr/bin/env", "-i",
             "HOME=/root",
             "USER=root",
-            "TERM=xterm-256color",
+            "TERM=xterm",
             "LANG=C.UTF-8",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            "PATH=$CHROOT_PATH"
         )
         args += shellArgs
 
@@ -503,28 +537,48 @@ object LinuxBridge {
             val escapedSd = shellSingleQuote(sdcard)
             """
             mkdir -p $escapedRootfs/sdcard
-            grep -qsF " $rootfs/sdcard " /proc/mounts || mount -o bind $escapedSd $escapedRootfs/sdcard
+            grep -qsF " $rootfs/sdcard " /proc/mounts || mount_ignore_busy -o bind $escapedSd $escapedRootfs/sdcard
             """.trimIndent()
         } else ""
 
         val finalScript = buildString {
+            appendLine("mount_ignore_busy() {")
+            appendLine("    _MERR=\$(mount \"\$@\" 2>&1) || {")
+            appendLine("        case \"\$_MERR\" in")
+            appendLine("            *\"busy\"*|*\"Busy\"*|*\"already mounted\"*) ;;")
+            appendLine("            *) [ -n \"\$_MERR\" ] && echo \"\$_MERR\" >&2 ;;")
+            appendLine("        esac")
+            appendLine("    }")
+            appendLine("}")
             appendLine("mkdir -p $escapedRootfs/proc $escapedRootfs/sys $escapedRootfs/dev $escapedRootfs/dev/pts $escapedRootfs/host $escapedRootfs/tmp")
             appendLine("chmod 1777 $escapedRootfs/tmp 2>/dev/null || true")
-            appendLine("grep -qsF \" $rootfs/proc \" /proc/mounts || mount -t proc proc $escapedRootfs/proc")
-            appendLine("grep -qsF \" $rootfs/sys \" /proc/mounts || mount -t sysfs sysfs $escapedRootfs/sys")
-            appendLine("grep -qsF \" $rootfs/dev \" /proc/mounts || mount -o bind /dev $escapedRootfs/dev")
-            appendLine("grep -qsF \" $rootfs/dev/pts \" /proc/mounts || mount -o bind /dev/pts $escapedRootfs/dev/pts")
-            appendLine("grep -qsF \" $rootfs/host \" /proc/mounts || mount -o bind $escapedShared $escapedRootfs/host")
+            appendLine("grep -qsF \" $rootfs/proc \" /proc/mounts || mount_ignore_busy -t proc proc $escapedRootfs/proc")
+            appendLine("grep -qsF \" $rootfs/sys \" /proc/mounts || mount_ignore_busy -t sysfs sysfs $escapedRootfs/sys")
+            appendLine("grep -qsF \" $rootfs/dev \" /proc/mounts || mount_ignore_busy -o bind /dev $escapedRootfs/dev")
+            appendLine("[ -c $escapedRootfs/dev/null ] || mknod $escapedRootfs/dev/null c 1 3 2>/dev/null || true")
+            appendLine("chmod 666 $escapedRootfs/dev/null 2>/dev/null || true")
+            appendLine("[ -c $escapedRootfs/dev/urandom ] || mknod $escapedRootfs/dev/urandom c 1 9 2>/dev/null || true")
+            appendLine("chmod 666 $escapedRootfs/dev/urandom 2>/dev/null || true")
+            appendLine("grep -qsF \" $rootfs/dev/pts \" /proc/mounts || mount_ignore_busy -o bind /dev/pts $escapedRootfs/dev/pts")
+            appendLine("grep -qsF \" $rootfs/host \" /proc/mounts || mount_ignore_busy -o bind $escapedShared $escapedRootfs/host")
             if (sdcardMount.isNotBlank()) appendLine(sdcardMount)
             appendLine("TMP_NAME=\".xelos_exec_\$\$.sh\"")
             appendLine("TMP_CMD=$escapedRootfs/tmp/\"\$TMP_NAME\"")
             appendLine("cat <<'$heredocMarker' > \"\$TMP_CMD\"")
+            appendLine("export HOME=/root")
+            appendLine("export PATH=$CHROOT_PATH\${PATH:+:\$PATH}")
+            appendLine("export TERM=xterm")
+            appendLine("mkdir -p /tmp 2>/dev/null || true")
+            appendLine("chmod 1777 /tmp 2>/dev/null || true")
             appendLine("cd $escapedCwd 2>/dev/null || cd /")
             appendLine(command)
             appendLine(heredocMarker)
             appendLine("chmod 700 \"\$TMP_CMD\"")
-            appendLine("chroot $escapedRootfs /usr/bin/env -i HOME=/root USER=root TERM=xterm-256color LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin $shell $shellFlag \"/tmp/\$TMP_NAME\"")
+            appendLine("chroot $escapedRootfs /usr/bin/env -i HOME=/root USER=root PATH=$CHROOT_PATH TERM=xterm LANG=C.UTF-8 $shell $shellFlag \"/tmp/\$TMP_NAME\"")
             appendLine("RC=\$?")
+            appendLine("if [ \"\$RC\" -eq 127 ]; then")
+            appendLine("    echo \"Debug chroot: exit=127 PATH=$CHROOT_PATH\" >&2")
+            appendLine("fi")
             appendLine("rm -f \"\$TMP_CMD\"")
             appendLine("exit \$RC")
         }

@@ -153,6 +153,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -198,6 +199,7 @@ import com.example.ai.ui.theme.DarkColorScheme
 import com.example.ai.games.GodotBridgeScreen
 import com.example.ai.minecraft.MinecraftBridgeScreen
 import com.example.ai.minecraft090.Minecraft090Screen
+import com.example.ai.minecraft120.Minecraft120Screen
 import com.example.ai.linux.LinuxTerminalScreen
 import com.example.ai.ui.ZipFolderScreen
 import com.example.ai.ui.theme.LightColorScheme
@@ -372,6 +374,9 @@ fun OfflineAiApp(
                 onOpenMinecraft090Bridge = {
                     navController.navigate("minecraft_090_bridge")
                 },
+                onOpenMinecraft120Bridge = {
+                    navController.navigate("minecraft_120_bridge")
+                },
                 onOpenLinuxTerminal = {
                     navController.navigate("linux_terminal")
                 },
@@ -467,6 +472,9 @@ fun OfflineAiApp(
                 onOpenMinecraft090Bridge = {
                     navController.navigate("minecraft_090_bridge")
                 },
+                onOpenMinecraft120Bridge = {
+                    navController.navigate("minecraft_120_bridge")
+                },
                 onOpenLinuxTerminal = {
                     navController.navigate("linux_terminal")
                 },
@@ -546,6 +554,12 @@ fun OfflineAiApp(
 
         composable("minecraft_090_bridge") {
             Minecraft090Screen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("minecraft_120_bridge") {
+            Minecraft120Screen(
                 onBack = { navController.popBackStack() }
             )
         }
@@ -722,6 +736,7 @@ fun ChatListScreen(
     onOpenGodotBridge: () -> Unit = {},
     onOpenMinecraftBridge: () -> Unit = {},
     onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenMinecraft120Bridge: () -> Unit = {},
     onOpenLinuxTerminal: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {},
@@ -1146,6 +1161,20 @@ fun ChatListScreen(
                                 modifier = Modifier.testTag("menu_item_minecraft_090_bridge")
                             )
                             DropdownMenuItem(
+                                text = { Text("Minecraft PE 1.2.0 Bridge") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.SportsEsports,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenMinecraft120Bridge()
+                                },
+                                modifier = Modifier.testTag("menu_item_minecraft_120_bridge")
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Linux Sandbox (Root / PRoot)") },
                                 leadingIcon = {
                                     Icon(
@@ -1557,6 +1586,7 @@ fun ChatDetailScreen(
     onOpenGodotBridge: () -> Unit = {},
     onOpenMinecraftBridge: () -> Unit = {},
     onOpenMinecraft090Bridge: () -> Unit = {},
+    onOpenMinecraft120Bridge: () -> Unit = {},
     onOpenLinuxTerminal: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {}
@@ -2338,11 +2368,20 @@ fun ChatDetailScreen(
                         }
                     }
 
+                    var isChatInputFocused by remember { mutableStateOf(false) }
+
                     OutlinedTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
                         modifier = Modifier
                             .weight(1f)
+                            .onFocusChanged { isChatInputFocused = it.isFocused }
+                            .rotatingNeonBorder(
+                                cornerRadius = 24.dp,
+                                borderWidth = if (isChatInputFocused) 2.2.dp else 1.8.dp,
+                                glowWidth = if (isChatInputFocused) 8.dp else 6.dp,
+                                isFocused = isChatInputFocused
+                            )
                             .testTag("chat_message_input"),
                         placeholder = {
                             Text(
@@ -2360,9 +2399,9 @@ fun ChatDetailScreen(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
                             focusedContainerColor = Color(0xCC0D1426),
-                            unfocusedContainerColor = Color(0x99070B14),
-                            focusedBorderColor = CyberNeonCyan,
-                            unfocusedBorderColor = Color(0x6600F0FF),
+                            unfocusedContainerColor = Color(0xB3070B14),
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
                             cursorColor = CyberNeonCyan
                         )
                     )
@@ -3244,6 +3283,7 @@ fun ChatDetailScreen(
             onOpenGodotBridge = onOpenGodotBridge,
             onOpenMinecraftBridge = onOpenMinecraftBridge,
             onOpenMinecraft090Bridge = onOpenMinecraft090Bridge,
+            onOpenMinecraft120Bridge = onOpenMinecraft120Bridge,
             onOpenLinuxTerminal = onOpenLinuxTerminal,
             onOpenOfflineWeb = onOpenOfflineWeb,
             onOpenZipFolderTools = onOpenZipFolderTools

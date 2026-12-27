@@ -20,7 +20,8 @@ data class PlacedBlock090(
     val x: Int,
     val y: Int,
     val z: Int,
-    val blockId: Int = Minecraft090Packet.BATU
+    val blockId: Int = Minecraft090Packet.BATU,
+    val meta: Int = 0
 )
 
 data class BotState090(

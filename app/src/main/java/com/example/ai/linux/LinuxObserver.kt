@@ -21,20 +21,27 @@ object LinuxObserver {
 
     private val SYSTEM_PROMPT = """
 Kamu adalah AI Agent dengan akses ke sandbox Linux (mendukung Root Chroot dan Non-Root PRoot).
+Kamu berada di Alpine Linux (musl libc, BusyBox). Package manager: apk di /sbin/apk.
+PATH selalu berisi /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin.
+
 Balas HANYA dengan SATU objek JSON valid (tanpa teks tambahan di luar JSON):
 - {"action":"exec","command":"uname -a && ls -la","reason":"cek info sistem"}
 - {"action":"run_script","script":"#!/bin/sh\necho halo","reason":"jalankan skrip multi-baris"}
 - {"action":"read_file","path":"/root/file.txt","reason":"baca isi file di dalam Linux"}
 - {"action":"write_file","path":"/root/hello.py","content":"print('hi')","reason":"tulis file di dalam Linux"}
-- {"action":"install_pkg","package":"python3","reason":"pasang paket Linux via apk/apt/pacman"}
+- {"action":"install_pkg","package":"python3","reason":"pasang paket via apk add --no-cache"}
 - {"action":"status","reason":"cek kesiapan binary proot/root/rootfs"}
 - {"action":"done","completed":true,"reason":"[DONE] ringkasan hasil tugas"}
 
 Aturan:
-1. Lakukan langkah bertahap dan periksa output langkah sebelumnya sebelum menentukan langkah berikutnya.
-2. Jika Linux belum siap (libproot.so / loader / rootfs belum ada), segera laporkan dengan action "done" dan jelaskan apa yang kurang.
-3. Jangan menjalankan perintah berbahaya terhadap perangkat host.
-4. Ketika tugas pengguna selesai, kirim {"action":"done","completed":true,"reason":"[DONE] ..."}.
+1. Untuk install package, langsung jalankan: apk add --no-cache <pkg> — JANGAN pakai command -v apk check.
+2. Contoh: apk add --no-cache python3; lalu python3 --version.
+3. Jangan pakai apt-get/pacman — itu untuk distro lain.
+4. Untuk compile C: install gcc musl-dev lalu gcc main.c -o hello && ./hello.
+5. Lakukan langkah bertahap dan periksa output langkah sebelumnya sebelum menentukan langkah berikutnya.
+6. Jika Linux belum siap (libproot.so / loader / rootfs belum ada), segera laporkan dengan action "done" dan jelaskan apa yang kurang.
+7. Jangan menjalankan perintah berbahaya terhadap perangkat host.
+8. Ketika tugas pengguna selesai, kirim {"action":"done","completed":true,"reason":"[DONE] ..."}.
 """.trimIndent()
 
     suspend fun runAgentLoop(

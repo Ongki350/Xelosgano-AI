@@ -84,6 +84,49 @@ object Minecraft090Packet {
     const val TERBANG: Float = 4.2f
     const val R: Float = 3.5f
 
+    // Daftar blok MCPE 0.9.0 build 8
+    const val ID_STONE = 1
+    const val ID_GRASS = 2
+    const val ID_DIRT = 3
+    const val ID_COBBLESTONE = 4
+    const val ID_PLANKS = 5
+    const val ID_SAND = 12
+    const val ID_GRAVEL = 13
+    const val ID_GOLD_ORE = 14
+    const val ID_IRON_ORE = 15
+    const val ID_COAL_ORE = 16
+    const val ID_LOG = 17
+    const val ID_LEAVES = 18
+    const val ID_GLASS = 20
+    const val ID_LAPIS_ORE = 21
+    const val ID_SANDSTONE = 24
+    const val ID_WOOL = 35
+    const val ID_QUARTZ_SLAB = 44
+    const val ID_BRICK = 45
+    const val ID_OBSIDIAN = 49
+    const val ID_TORCH = 50
+    const val ID_DIAMOND_ORE = 56
+    const val ID_REDSTONE_ORE = 73
+    const val ID_BRICK_FENCE = 85
+    const val ID_NETHERRACK = 87
+    const val ID_SOUL_SAND = 88
+    const val ID_GLOWSTONE = 89
+    const val ID_STONE_BRICK = 98
+    const val ID_EMERALD_ORE = 129
+    const val ID_QUARTZ_ORE = 153
+    const val ID_QUARTZ = 155
+    const val ID_QUARTZ_STAIRS = 156
+    const val ID_DOOR_WOOD = 324
+
+    const val META_QUARTZ_DEFAULT = 0
+    const val META_QUARTZ_CHISELED = 1
+    const val META_QUARTZ_PILLAR = 2
+    const val META_WOOL_WHITE = 0
+    const val META_PLANKS_OAK = 0
+    const val META_PLANKS_SPRUCE = 1
+    const val META_PLANKS_BIRCH = 2
+    const val META_PLANKS_JUNGLE = 3
+
     const val ID_PING: Int = 0x00
     const val ID_PONG: Int = 0x03
     const val ID_CONNECTION_ACCEPTED: Int = 0x10

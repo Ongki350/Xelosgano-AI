@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DirectionsRun
@@ -132,6 +133,13 @@ fun MinecraftBridgeScreen(
     var gotoX by rememberSaveable { mutableStateOf("0") }
     var gotoY by rememberSaveable { mutableStateOf("64") }
     var gotoZ by rememberSaveable { mutableStateOf("0") }
+
+    var showCustomDialog by rememberSaveable { mutableStateOf(false) }
+    var customBuildName by rememberSaveable { mutableStateOf("menara_custom") }
+    var customBuildJson by rememberSaveable {
+        mutableStateOf("""[{"dx":0,"dy":0,"dz":0,"item":4,"face":1},{"dx":0,"dy":1,"dz":0,"item":4,"face":1}]""")
+    }
+    var customBuildError by remember { mutableStateOf<String?>(null) }
 
     var isTestingConn by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
@@ -591,6 +599,16 @@ fun MinecraftBridgeScreen(
                         stopObserver()
                         SteveBot.clearArea()
                     }
+                    BotActionButton(
+                        label = "Custom",
+                        icon = Icons.Default.Construction,
+                        accent = CyberNeonPurple,
+                        testTag = "mc_btn_custom",
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        customBuildError = null
+                        showCustomDialog = true
+                    }
                 }
 
                 // Baris 5: Cancel | Stop
@@ -910,6 +928,96 @@ fun MinecraftBridgeScreen(
                 TextButton(
                     onClick = { showGotoDialog = false },
                     modifier = Modifier.testTag("mc_goto_cancel_button")
+                ) {
+                    Text("Batal", color = Color.White.copy(alpha = 0.8f))
+                }
+            }
+        )
+    }
+
+    if (showCustomDialog) {
+        AlertDialog(
+            onDismissRequest = { showCustomDialog = false },
+            containerColor = CyberCardBg,
+            title = {
+                Text(
+                    text = "Custom Build (JSON)",
+                    color = CyberNeonPurple,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Masukkan nama dan JSON daftar blok (dx, dy, dz, item, face) — maks ${CustomBlueprintParser.MAX_STEPS} blok.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                    OutlinedTextField(
+                        value = customBuildName,
+                        onValueChange = { customBuildName = it },
+                        label = { Text("Nama bangunan") },
+                        singleLine = true,
+                        colors = bridgeFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mc_custom_name_input")
+                    )
+                    OutlinedTextField(
+                        value = customBuildJson,
+                        onValueChange = {
+                            customBuildJson = it
+                            customBuildError = null
+                        },
+                        label = { Text("JSON steps / build_custom") },
+                        minLines = 4,
+                        maxLines = 7,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        colors = bridgeFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mc_custom_json_input")
+                    )
+                    customBuildError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFF758F)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val bp = CustomBlueprintParser.parseManualInput(
+                            nameInput = customBuildName,
+                            jsonText = customBuildJson
+                        ) { warn ->
+                            MinecraftBridgeRepository.addLog(warn)
+                        }
+                        if (bp == null) {
+                            customBuildError = "JSON tidak valid, kosong, atau > ${CustomBlueprintParser.MAX_STEPS} blok."
+                        } else {
+                            customBuildError = null
+                            showCustomDialog = false
+                            stopObserver()
+                            SteveBot.buildCustom(bp)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyberNeonPurple,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("mc_custom_confirm_button")
+                ) {
+                    Text("Bangun", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showCustomDialog = false },
+                    modifier = Modifier.testTag("mc_custom_cancel_button")
                 ) {
                     Text("Batal", color = Color.White.copy(alpha = 0.8f))
                 }
