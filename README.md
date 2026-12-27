@@ -181,6 +181,28 @@ Command Interface:
 
 Pemain dapat mengirimkan perintah melalui kolom Chat / perintah, termasuk perintah Minecraft seperti "/fill" dan "/time", sesuai dengan izin dan konfigurasi game.
 
+🚧 Minecraft PE 1.12.0 Bridge — In Development
+
+Status: Research & Development
+
+Setelah keberhasilan pengembangan Minecraft PE 1.2.0 Bridge, Xelosgano AI melanjutkan pengembangan integrasi SteveAI menuju Minecraft Pocket Edition 1.12.0.
+
+Versi ini menjadi target pengembangan berikutnya dengan tantangan kompatibilitas yang lebih besar karena perbedaan generasi Minecraft PE.
+
+Current Development Progress:
+
+- APK Analysis — analisis struktur internal APK Minecraft PE 1.12.0.
+- Protocol Research — penelitian mekanisme komunikasi dan protokol jaringan.
+- Authentication Research — analisis sistem autentikasi dan koneksi.
+- Bridge Adaptation — penyesuaian arsitektur Bridge untuk versi target.
+- Compatibility Testing — persiapan pengujian komunikasi SteveAI dengan Minecraft PE 1.12.0.
+
+Development Goal:
+
+Memperluas kompatibilitas SteveAI agar dapat berinteraksi dengan dunia Minecraft PE 1.12.0 melalui Xelosgano AI.
+
+Catatan: Masih dalam tahap penelitian dan pengembangan. Kompatibilitas dan seluruh kemampuan Bridge belum dinyatakan berhasil atau selesai diuji.
+
 🪓 SteveAI — Survival & Crafting Capabilities
 
 SteveAI tidak hanya menerima perintah, tetapi juga dapat melakukan interaksi langsung dengan lingkungan Minecraft.
