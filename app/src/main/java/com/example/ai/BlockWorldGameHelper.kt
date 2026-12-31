@@ -941,11 +941,27 @@ object BlockWorldGameHelper {
         }
     }
 
+    /** Keterangan untuk log: AI mana yang akan dipakai oleh generateDecisionWithAi. */
+    fun sumberAi(context: Context, preferCloudAi: Boolean?): String {
+        val settings = SettingsRepository.load(context)
+        val hasLocal = LlamaNativeBridge.isNativeLibLoaded && ModelHandleHolder.handle != 0L
+        val hasCloud = settings.openRouterApiKey.isNotBlank()
+        val cloud = "OpenRouter (${settings.openRouterModel})"
+        return when {
+            preferCloudAi == true -> if (hasCloud) cloud else "tidak ada (API key OpenRouter kosong)"
+            hasLocal -> "LLM lokal"
+            preferCloudAi == null && hasCloud -> cloud
+            hasCloud -> cloud
+            else -> "tidak ada (muat model lokal atau isi API key)"
+        }
+    }
+
     suspend fun generateDecisionWithAi(
         context: Context,
         systemPrompt: String,
         userPrompt: String,
-        preferCloudAi: Boolean? = null
+        preferCloudAi: Boolean? = null,
+        maksToken: Int? = null            // isi untuk jawaban panjang, misalnya denah rumah
     ): String {
         val settings = SettingsRepository.load(context)
         val hasLocal = LlamaNativeBridge.isNativeLibLoaded && ModelHandleHolder.handle != 0L
@@ -992,8 +1008,8 @@ object BlockWorldGameHelper {
                 LlamaNativeBridge.nativeGenerate(
                     handle = handle,
                     prompt = formattedPrompt,
-                    maxTokens = minOf(settings.maxTokens, 256).coerceAtLeast(96),
-                    temperature = settings.temperature.coerceAtMost(0.4f),
+                    maxTokens = maksToken ?: minOf(settings.maxTokens, 256).coerceAtLeast(96),
+                    temperature = if (maksToken != null) 0.7f else settings.temperature.coerceAtMost(0.4f),
                     topK = settings.topK
                 ).trim()
             }

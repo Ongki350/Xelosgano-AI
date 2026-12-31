@@ -61,7 +61,9 @@ object SettingsRepository {
         "send_intent",
         "screenshot",
         "curl_download",
-        "web_search"
+        "web_search",
+        "otak_tiru_train",
+        "otak_tiru_predict"
     )
 
     private val FULL_TOOLS = STANDARD_TOOLS + listOf(
@@ -123,7 +125,9 @@ object SettingsRepository {
         "zip_create" to "zip_create : buat ZIP tanpa root (args: source\\nzip_path)",
         "zip_extract" to "zip_extract : ekstrak ZIP tanpa root (args: zip_path\\ndest_folder)",
         "list_zip" to "list_zip : lihat isi ZIP (args: zip_path)",
-        "delete_path" to "delete_path : hapus file/folder tanpa root (args: path)"
+        "delete_path" to "delete_path : hapus file/folder tanpa root (args: path)",
+        "otak_tiru_train" to "otak_tiru_train : latih Otak Tiru Transformer (args: folder=..., ukuran=kecil|besar, epochs=...)",
+        "otak_tiru_predict" to "otak_tiru_predict : prediksi aksi Otak Tiru dari state 1.2.0 (args: tujuan=...)"
     )
 
     val REACT_AGENT_SYSTEM_PROMPT_ADDON: String = """

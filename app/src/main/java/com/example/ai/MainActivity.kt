@@ -83,6 +83,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -200,6 +201,7 @@ import com.example.ai.games.GodotBridgeScreen
 import com.example.ai.minecraft.MinecraftBridgeScreen
 import com.example.ai.minecraft090.Minecraft090Screen
 import com.example.ai.minecraft120.Minecraft120Screen
+import com.example.ai.kotensor.otaktiru.OtakTiruScreen
 import com.example.ai.linux.LinuxTerminalScreen
 import com.example.ai.ui.ZipFolderScreen
 import com.example.ai.ui.theme.LightColorScheme
@@ -380,6 +382,9 @@ fun OfflineAiApp(
                 onOpenLinuxTerminal = {
                     navController.navigate("linux_terminal")
                 },
+                onOpenOtakTiru = {
+                    navController.navigate("otak_tiru")
+                },
                 onOpenOfflineWeb = {
                     navController.navigate("offline_web")
                 },
@@ -478,6 +483,9 @@ fun OfflineAiApp(
                 onOpenLinuxTerminal = {
                     navController.navigate("linux_terminal")
                 },
+                onOpenOtakTiru = {
+                    navController.navigate("otak_tiru")
+                },
                 onOpenOfflineWeb = {
                     navController.navigate("offline_web")
                 },
@@ -560,6 +568,13 @@ fun OfflineAiApp(
 
         composable("minecraft_120_bridge") {
             Minecraft120Screen(
+                onBack = { navController.popBackStack() },
+                onOpenOtakTiru = { navController.navigate("otak_tiru") }
+            )
+        }
+
+        composable("otak_tiru") {
+            OtakTiruScreen(
                 onBack = { navController.popBackStack() }
             )
         }
@@ -738,6 +753,7 @@ fun ChatListScreen(
     onOpenMinecraft090Bridge: () -> Unit = {},
     onOpenMinecraft120Bridge: () -> Unit = {},
     onOpenLinuxTerminal: () -> Unit = {},
+    onOpenOtakTiru: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {},
     onOpenAgentMemory: () -> Unit = {},
@@ -1189,6 +1205,20 @@ fun ChatListScreen(
                                 modifier = Modifier.testTag("menu_item_linux_terminal")
                             )
                             DropdownMenuItem(
+                                text = { Text("🧠 Otak Tiru (Kotensor Transformer)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Psychology,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenOtakTiru()
+                                },
+                                modifier = Modifier.testTag("menu_item_otak_tiru")
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Web Offline (Wiki Lokal)") },
                                 leadingIcon = {
                                     Icon(
@@ -1588,6 +1618,7 @@ fun ChatDetailScreen(
     onOpenMinecraft090Bridge: () -> Unit = {},
     onOpenMinecraft120Bridge: () -> Unit = {},
     onOpenLinuxTerminal: () -> Unit = {},
+    onOpenOtakTiru: () -> Unit = {},
     onOpenOfflineWeb: () -> Unit = {},
     onOpenZipFolderTools: () -> Unit = {}
 ) {

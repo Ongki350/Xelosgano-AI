@@ -14,6 +14,11 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.example.ai.kotensor.otaktiru.OtakTiruDataset
+import com.example.ai.kotensor.otaktiru.OtakTiruFitur
+import com.example.ai.kotensor.otaktiru.OtakTiruStateHolder
+import com.example.ai.kotensor.otaktiru.OtakTiruTrainer
+import com.example.ai.minecraft120.Minecraft120Bot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -163,6 +168,8 @@ object AgentToolExecutor {
             "zip_extract" -> withContext(Dispatchers.IO) { executeZipExtractTool(trimmedArgs) }
             "list_zip" -> withContext(Dispatchers.IO) { executeListZipTool(trimmedArgs) }
             "delete_path" -> withContext(Dispatchers.IO) { executeDeletePathTool(trimmedArgs) }
+            "otak_tiru_train" -> withContext(Dispatchers.IO) { executeOtakTiruTrain(trimmedArgs, context) }
+            "otak_tiru_predict" -> withContext(Dispatchers.IO) { executeOtakTiruPredict(trimmedArgs) }
             else -> "Error: Tool '$toolName' tidak dikenali. Gunakan tool yang terdaftar pada daftar tools Agent."
         }
     }
@@ -1804,5 +1811,86 @@ object AgentToolExecutor {
         } else {
             raw
         }
+    }
+
+    private fun parseToolKeyValues(rawArgs: String): Map<String, String> {
+        val out = mutableMapOf<String, String>()
+        val trimmed = rawArgs.trim()
+        if (trimmed.isEmpty()) return out
+        if (trimmed.startsWith("{")) {
+            val obj = runCatching { JSONObject(trimmed) }.getOrNull()
+            if (obj != null) {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    out[k.trim().lowercase()] = obj.optString(k, "").trim()
+                }
+                return out
+            }
+        }
+        trimmed.split(',', '\n', ';').forEach { part ->
+            val idx = part.indexOf('=')
+            if (idx > 0) {
+                val k = part.substring(0, idx).trim().lowercase()
+                val v = part.substring(idx + 1).trim().removeSurrounding("\"").removeSurrounding("'")
+                if (k.isNotEmpty() && v.isNotEmpty()) out[k] = v
+            }
+        }
+        return out
+    }
+
+    private fun executeOtakTiruTrain(rawArgs: String, context: Context): String {
+        val params = parseToolKeyValues(rawArgs)
+        val folder = params["folder"]?.ifBlank { null } ?: OtakTiruDataset.DEFAULT_DATASET_DIR
+        val ukuran = if (params["ukuran"]?.lowercase() == "besar") "besar" else "kecil"
+        val epochs = params["epochs"]?.toIntOrNull()?.coerceIn(10, 50000) ?: 1000
+        val batchSize = params["batch"]?.toIntOrNull()?.coerceIn(1, 64) ?: 16
+        val lr = params["lr"]?.toFloatOrNull()?.coerceIn(1e-6f, 0.1f) ?: 3e-4f
+
+        val ds = OtakTiruDataset.bacaFolder(folder)
+        OtakTiruStateHolder.cachedDataset = ds
+        if (ds.data.isEmpty()) {
+            return "Error: Tidak ada data rekaman .jsonl valid di '$folder'."
+        }
+        val outFile = OtakTiruTrainer.resolveWritableModelFile(context)
+        val result = OtakTiruTrainer.latih(
+            data = ds.data,
+            ukuran = ukuran,
+            epochs = epochs,
+            batchSize = batchSize,
+            lr = lr,
+            outputPath = outFile.absolutePath,
+            context = context,
+            segments = ds.segments
+        )
+        return String.format(
+            java.util.Locale.US,
+            "Sukses: Otak Tiru dilatih (%s, %d putaran terbaik). Akurasi benar=%.1f%%, buta=%.1f%%, ulang=%.1f%%, banyak=%.1f%%. File: %s (%.2f MB)",
+            ukuran,
+            result.bestEpoch,
+            result.metrics.benar,
+            result.metrics.buta,
+            result.metrics.ulang,
+            result.metrics.banyak,
+            result.modelPath,
+            result.sizeBytes / (1024f * 1024f)
+        )
+    }
+
+    private fun executeOtakTiruPredict(rawArgs: String): String {
+        val params = parseToolKeyValues(rawArgs)
+        val tujuan = params["tujuan"]?.lowercase()
+        if (!tujuan.isNullOrBlank() && tujuan in OtakTiruFitur.TUJUAN) {
+            Minecraft120Bot.setTujuanTiru(tujuan)
+        }
+        if (Minecraft120Bot.otakTiru?.isLoaded() != true) {
+            val loaded = Minecraft120Bot.loadOtakTiru(OtakTiruTrainer.DEFAULT_MODEL_PATH)
+            if (!loaded) {
+                return "Error: Model Otak Tiru belum dimuat dan '${OtakTiruTrainer.DEFAULT_MODEL_PATH}' tidak ditemukan."
+            }
+        }
+        val pred = Minecraft120Bot.testPrediksiTiru()
+            ?: return "Error: Gagal menjalankan prediksi Otak Tiru."
+        return "Prediksi Otak Tiru (tujuan=${Minecraft120Bot.getTujuanTiru()}): ${pred.ringkas()}"
     }
 }

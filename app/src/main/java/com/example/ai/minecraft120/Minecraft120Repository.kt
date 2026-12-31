@@ -70,7 +70,12 @@ data class BotState120(
     val queueSize: Int = 0,
     val pendingAckCount: Int = 0,
     val pingMs: Long = -1L,
-    val statusMessage: String = "Belum terhubung"
+    val statusMessage: String = "Belum terhubung",
+    val modeTiru: Boolean = false,
+    val tujuanTiru: String = "jelajah",
+    val otakTiruLoaded: Boolean = false,
+    val otakTiruAccuracy: Float = 0f,
+    val lastPrediksiText: String = ""
 ) {
     fun toPromptSummary(): String {
         val posStr = String.format(Locale.US, "(%.1f, %.1f, %.1f)", x, y, z)
@@ -89,6 +94,9 @@ data class BotState120(
         return buildString {
             appendLine("Terhubung: $connected | Login: $loggedIn | AES-256: $encryptionActive | EID: $eid | Protokol: 137")
             appendLine("Posisi: $posStr | Mode: $mode | Aksi: $activeCommand")
+            if (modeTiru) {
+                appendLine("Mode Tiru: AKTIF | Tujuan Tiru: $tujuanTiru | Prediksi: ${lastPrediksiText.ifBlank { "-" }}")
+            }
             appendLine("Presiden: ${if (presiden) "ya" else "tidak"} | Operator: ${if (operator) "ya" else "tidak"} | Istana: $istanaStatus")
             appendLine("Pemain terdekat: $nearestPlayer (${if (nearestDistance >= 0f) String.format(Locale.US, "%.1f", nearestDistance) + "m" else "-"})")
             appendLine("Daftar pemain: $playersStr")

@@ -495,6 +495,38 @@ object Minecraft120Packet {
     }
 
     /**
+     * 0x1B EntityEvent — misalnya event 57 (EATING_ITEM) saat bot sedang makan.
+     */
+    fun encodeEntityEvent(eid: Long, event: Int, data: Int = 0): ByteArray {
+        val out = ByteArrayOutputStream(16)
+        out.write(uvLong(eid))
+        out.write(event and 0xFF)
+        out.write(zz(data))
+        return out.toByteArray()
+    }
+
+    /**
+     * 0x1E InventoryTransaction — ReleaseItem (actionType: 1=consume/eat).
+     */
+    fun encodeReleaseItemTransaction(
+        hotbarSlot: Int,
+        item: ItemSlot120,
+        playerX: Float,
+        playerY: Float,
+        playerZ: Float,
+        actionType: Int = 1
+    ): ByteArray {
+        val out = ByteArrayOutputStream(item.rawBytes.size + 40)
+        out.write(uv(4)) // TYPE_RELEASE_ITEM
+        out.write(uv(0)) // action count = 0
+        out.write(uv(actionType))
+        out.write(zz(hotbarSlot))
+        out.write(item.rawBytes)
+        out.write(vec(playerX, playerY, playerZ))
+        return out.toByteArray()
+    }
+
+    /**
      * 0x4D CommandRequest — kirim perintah /fill, /time, /weather, /give, dll.
      */
     fun encodeCommandRequest(command: String, originUuid: UUID): ByteArray {
@@ -502,8 +534,7 @@ object Minecraft120Packet {
         val out = ByteArrayOutputStream(normalized.length + 48)
         out.write(teks(normalized))
         out.write(uv(0)) // CommandOriginData.type = PLAYER (0)
-        out.write(uuidBytes(originUuid))
-        out.write(teks("")) // requestId
+        out.write(teks("")) // uuid asal, berbentuk teks (boleh kosong)
         out.write(0) // internal = false
         return out.toByteArray()
     }

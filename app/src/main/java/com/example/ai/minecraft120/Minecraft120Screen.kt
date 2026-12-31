@@ -1,6 +1,9 @@
 package com.example.ai.minecraft120
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -34,12 +37,14 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forest
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
@@ -66,6 +71,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -98,14 +105,20 @@ import com.example.ai.CyberNeonCyan
 import com.example.ai.CyberNeonGreen
 import com.example.ai.CyberNeonMagenta
 import com.example.ai.CyberNeonPurple
+import com.example.ai.kotensor.otaktiru.OtakTiruFitur
+import com.example.ai.kotensor.otaktiru.OtakTiruTrainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun Minecraft120Screen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenOtakTiru: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -127,7 +140,31 @@ fun Minecraft120Screen(
     var isTestingConnection by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
     var showKuasaMenu by remember { mutableStateOf(false) }
+    var showTujuanMenu by remember { mutableStateOf(false) }
     var observerJob by remember { mutableStateOf<Job?>(null) }
+
+    val ktnPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    val target = File(context.filesDir, "otak_tiru_imported.ktn")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    Minecraft120Bot.loadOtakTiru(target.absolutePath)
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        if (ok) "Model Otak Tiru berhasil dimuat" else "Gagal memuat file .ktn",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -637,6 +674,182 @@ fun Minecraft120Screen(
                             Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = CyberNeonMagenta, modifier = Modifier.size(16.dp))
                             Text(text = err, color = CyberNeonMagenta, fontSize = 11.sp)
                         }
+                    }
+                }
+            }
+
+            // Card 4b: Mode Tiru (Otak Tiru Transformer)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CyberCardBg),
+                border = BorderStroke(
+                    1.dp,
+                    if (botState.modeTiru) CyberNeonCyan else CyberBorderCyan.copy(alpha = 0.45f)
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("mc120_mode_tiru_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Psychology, contentDescription = null, tint = CyberNeonCyan)
+                            Column {
+                                Text(
+                                    text = "Mode Tiru (Otak Tiru Transformer)",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = if (botState.otakTiruLoaded) {
+                                        String.format(Locale.US, "Model siap • Akurasi %.1f%%", botState.otakTiruAccuracy)
+                                    } else {
+                                        "Model .ktn belum dimuat"
+                                    },
+                                    color = if (botState.otakTiruLoaded) CyberNeonGreen else CyberNeonAmber,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = botState.modeTiru,
+                            onCheckedChange = { enabled ->
+                                scope.launch(Dispatchers.IO) {
+                                    Minecraft120Bot.setModeTiru(enabled)
+                                    if (enabled && !Minecraft120Bot.isModeTiru()) {
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                "Muat model .ktn dulu atau latih di Otak Tiru Trainer",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CyberDarkBase,
+                                checkedTrackColor = CyberNeonCyan
+                            ),
+                            modifier = Modifier.testTag("mc120_mode_tiru_switch")
+                        )
+                    }
+
+                    Text(
+                        text = "Mode Tiru menggantikan AI Observer untuk gerakan — LLM hanya set tujuan.",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { showTujuanMenu = true },
+                                border = BorderStroke(1.dp, CyberNeonPurple),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("mc120_tujuan_dropdown")
+                            ) {
+                                Text(
+                                    text = "Tujuan: ${botState.tujuanTiru}",
+                                    color = CyberNeonPurple,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = CyberNeonPurple, modifier = Modifier.size(18.dp))
+                            }
+                            DropdownMenu(
+                                expanded = showTujuanMenu,
+                                onDismissRequest = { showTujuanMenu = false }
+                            ) {
+                                OtakTiruFitur.TUJUAN.forEach { t ->
+                                    DropdownMenuItem(
+                                        text = { Text(t) },
+                                        onClick = {
+                                            showTujuanMenu = false
+                                            Minecraft120Bot.setTujuanTiru(t)
+                                        },
+                                        modifier = Modifier.testTag("mc120_tujuan_$t")
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val defaultFile = File(OtakTiruTrainer.DEFAULT_MODEL_PATH)
+                                if (defaultFile.exists()) {
+                                    scope.launch(Dispatchers.IO) {
+                                        val ok = Minecraft120Bot.loadOtakTiru(defaultFile.absolutePath)
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                if (ok) "Model default dimuat" else "Gagal memuat model default",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                } else {
+                                    ktnPickerLauncher.launch(arrayOf("*/*"))
+                                }
+                            },
+                            border = BorderStroke(1.dp, CyberNeonCyan),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("mc120_load_model_button")
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = CyberNeonCyan, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Load Model", color = CyberNeonCyan, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (botState.modeTiru && botState.lastPrediksiText.isNotBlank()) {
+                        Surface(
+                            color = CyberNeonCyan.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CyberNeonCyan.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Prediksi aktif: ${botState.lastPrediksiText}",
+                                color = CyberNeonCyan,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onOpenOtakTiru,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyberNeonPurple,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("mc120_open_otak_tiru_button")
+                    ) {
+                        Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Buka Otak Tiru Trainer", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }

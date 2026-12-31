@@ -559,7 +559,7 @@ class Minecraft120RakNet(
             }
 
             if (complete != null) {
-                if (orderIndex >= 0 && orderChannel >= 0) {
+                if ((reliability == 3 || reliability == 7) && orderIndex >= 0 && orderChannel >= 0) {
                     deliverOrdered(orderChannel, orderIndex, complete, results)
                 } else {
                     results.add(complete)
